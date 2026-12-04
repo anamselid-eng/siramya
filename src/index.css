@@ -251,29 +251,156 @@ html:not([data-theme="light"]) select option {
   color: #f8fafc;
 }
 
-/* Primary actions and interactive elements in Dark Mode: Obsidian / Black liquid glass accent */
+/* Primary actions, buttons and selected menu boxes in Dark Mode: Theme Signature Red */
 html:not([data-theme="light"]) button[class*="from-[#800020] to-"]:not(.kta-virtual-card *),
 html:not([data-theme="light"]) a[class*="from-[#800020] to-"]:not(.kta-virtual-card *),
 html:not([data-theme="light"]) div:not(.kta-virtual-card):not(.kta-virtual-card *)[class*="from-[#800020] to-"] {
-  background-image: linear-gradient(135deg, #22222a 0%, #0c0c10 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.22) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 8px 24px -6px rgba(0, 0, 0, 0.9) !important;
+  background-image: linear-gradient(135deg, #880020 0%, #4c0519 100%) !important;
+  border: 1px solid rgba(225, 29, 72, 0.45) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 24px -6px rgba(128, 0, 32, 0.70) !important;
   color: #ffffff !important;
 }
 
 html:not([data-theme="light"]) button[class*="from-[#800020] to-"]:not(.kta-virtual-card *):hover,
 html:not([data-theme="light"]) a[class*="from-[#800020] to-"]:not(.kta-virtual-card *):hover {
-  background-image: linear-gradient(135deg, #32323e 0%, #15151c 100%) !important;
-  border-color: rgba(255, 255, 255, 0.38) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48), 0 12px 28px -6px rgba(0, 0, 0, 0.95) !important;
-}
-
-html:not([data-theme="light"]) nav [class*="from-[#800020]/50"] {
-  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.05) 100%) !important;
-  border-color: rgba(255, 255, 255, 0.28) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 4px 14px rgba(0, 0, 0, 0.7) !important;
+  background-image: linear-gradient(135deg, #9b1234 0%, #630922 100%) !important;
+  border-color: rgba(244, 63, 94, 0.65) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 12px 28px -6px rgba(155, 18, 52, 0.85) !important;
   color: #ffffff !important;
 }
+
+/* Selected Home Menu item box in Sidebar */
+html:not([data-theme="light"]) nav [class*="from-[#800020]/50"] {
+  background-image: linear-gradient(135deg, rgba(128, 0, 32, 0.90) 0%, rgba(76, 5, 25, 0.95) 100%) !important;
+  border: 1px solid rgba(225, 29, 72, 0.60) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 4px 16px rgba(128, 0, 32, 0.55) !important;
+  color: #ffffff !important;
+}
+
+/* Selected Submenu item box in Sidebar & Active Filter/Tab Buttons */
+html:not([data-theme="light"]) aside nav button.bg-\[\#361320\],
+html:not([data-theme="light"]) aside nav .bg-\[\#361320\],
+html:not([data-theme="light"]) nav button.bg-\[\#361320\],
+html:not([data-theme="light"]) button.bg-\[\#361320\] {
+  background: linear-gradient(135deg, #880020 0%, #4c0519 100%) !important;
+  border: 1px solid rgba(225, 29, 72, 0.50) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 14px rgba(128, 0, 32, 0.50) !important;
+  color: #ffffff !important;
+}
+
+/* Selected Tab Pills and Active Menu indicators */
+html:not([data-theme="light"]) .border-\[\#E11D48\] {
+  border-color: #e11d48 !important;
+}
+
+/* ============================================================
+   Dark Mode White & Gray Typography (Semua Huruf Menjadi Putih & Abu-abu)
+   ============================================================ */
+
+/* Primary Text & Headings: Pure Crisp White */
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-white,
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-\[\#F8EEF1\],
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-\[\#FAF2F5\],
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-rose-100,
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-rose-100\/80,
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-rose-100\/90,
+html:not([data-theme="light"]) :not(.kta-virtual-card *).hover\:text-white:hover,
+html:not([data-theme="light"]) :not(.kta-virtual-card *).hover\:text-\[\#F8EEF1\]:hover {
+  color: #ffffff !important;
+}
+
+/* Secondary Text, Labels & Body Copy: Light Silver Gray */
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-\[\#E5CDD5\],
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-\[\#DFC7CF\],
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-rose-200,
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-rose-200\/90 {
+  color: #e2e8f0 !important;
+}
+
+/* Tertiary Text, Metadata, Descriptions & Sublabels: Medium Slate Gray */
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-\[\#C8A6B1\],
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-\[\#C89AA9\],
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-\[\#B894A1\],
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-\[\#A88490\],
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-rose-300 {
+  color: #94a3b8 !important;
+}
+
+/* Muted Footnotes, Captions & Placeholders: Slate Gray */
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-\[\#9C7683\],
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-\[\#8E6774\],
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-\[\#7A5662\],
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-\[\#5E3A47\] {
+  color: #64748b !important;
+}
+
+html:not([data-theme="light"]) :not(.kta-virtual-card *).placeholder\:text-\[\#9C7683\]::placeholder,
+html:not([data-theme="light"]) :not(.kta-virtual-card *).placeholder\:text-\[\#8E6774\]::placeholder {
+  color: #64748b !important;
+}
+
+/* Hover States in Dark Mode: Glow White or Crisp Light Gray */
+html:not([data-theme="light"]) :not(.kta-virtual-card *).hover\:text-rose-200:hover,
+html:not([data-theme="light"]) :not(.kta-virtual-card *).hover\:text-rose-300:hover {
+  color: #ffffff !important;
+}
+
+/* Accent and semantic text in Dark Mode: Crisp White & Gray */
+html:not([data-theme="light"]) :not(.kta-virtual-card *)span.text-rose-400,
+html:not([data-theme="light"]) :not(.kta-virtual-card *)p.text-rose-400,
+html:not([data-theme="light"]) :not(.kta-virtual-card *)div.text-rose-400,
+html:not([data-theme="light"]) :not(.kta-virtual-card *).text-red-400 {
+  color: #cbd5e1 !important;
+}
+
+html:not([data-theme="light"]) :not(.kta-virtual-card *)svg.text-rose-400 {
+  color: #94a3b8 !important;
+}
+
+html:not([data-theme="light"]) :not(.kta-virtual-card *)div.text-emerald-400,
+html:not([data-theme="light"]) :not(.kta-virtual-card *)span.text-emerald-400,
+html:not([data-theme="light"]) :not(.kta-virtual-card *)div.text-emerald-300,
+html:not([data-theme="light"]) :not(.kta-virtual-card *)span.text-emerald-300,
+html:not([data-theme="light"]) :not(.kta-virtual-card *)td.text-emerald-400 {
+  color: #ffffff !important;
+}
+
+html:not([data-theme="light"]) :not(.kta-virtual-card *)span.text-amber-400,
+html:not([data-theme="light"]) :not(.kta-virtual-card *)div.text-amber-400,
+html:not([data-theme="light"]) :not(.kta-virtual-card *)p.text-amber-400,
+html:not([data-theme="light"]) :not(.kta-virtual-card *)span.text-amber-300,
+html:not([data-theme="light"]) :not(.kta-virtual-card *)td.text-amber-400 {
+  color: #e2e8f0 !important;
+}
+
+/* Form Controls in Dark Mode: Crisp White Typed Text & Neutral Placeholders */
+html:not([data-theme="light"]) input,
+html:not([data-theme="light"]) select,
+html:not([data-theme="light"]) textarea {
+  color: #ffffff !important;
+}
+
+html:not([data-theme="light"]) input::placeholder,
+html:not([data-theme="light"]) textarea::placeholder {
+  color: #64748b !important;
+}
+
+/* Theme switch moon/sun icon inside thumb in Dark Mode */
+html:not([data-theme="light"]) .text-\[\#800020\] {
+  color: #0f172a !important;
+}
+
+/* Preserve Virtual KTA card branding & colors in Dark Mode */
+html:not([data-theme="light"]) .kta-virtual-card .kta-brand-text,
+html:not([data-theme="light"]) .kta-virtual-card .text-\[\#73061F\] {
+  color: #73061f !important;
+}
+
+html:not([data-theme="light"]) .kta-virtual-card .kta-footer-text,
+html:not([data-theme="light"]) .kta-virtual-card .kta-footer-text * {
+  color: #ffffff !important;
+}
+
 
 /* Custom obsidian dark scrollbar */
 ::-webkit-scrollbar {

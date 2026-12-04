@@ -17,8 +17,8 @@
 
   body {
     font-family: var(--font-sans);
-    background-color: #100409;
-    color: #f8eef1;
+    background-color: #060608;
+    color: #f8fafc;
     transition: background-color 0.2s ease, color 0.2s ease;
   }
 
@@ -40,7 +40,7 @@
    Glassmorphism Atmospheric Canvas & Ambient Light Orbs
    ============================================================ */
 .app-glass-canvas {
-  background: linear-gradient(135deg, #100409 0%, #1b0710 50%, #0d0308 100%);
+  background: radial-gradient(ellipse at 50% 0%, #111116 0%, #07070a 55%, #000000 100%);
 }
 
 html[data-theme="light"] .app-glass-canvas {
@@ -60,7 +60,7 @@ html[data-theme="light"] .app-glass-canvas {
   height: 46vw;
   max-width: 620px;
   max-height: 620px;
-  background: radial-gradient(circle, rgba(200, 30, 75, 0.34) 0%, rgba(128, 0, 32, 0.14) 55%, transparent 75%);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.05) 0%, rgba(40, 40, 52, 0.22) 55%, transparent 75%);
   filter: blur(80px);
 }
 
@@ -71,7 +71,7 @@ html[data-theme="light"] .app-glass-canvas {
   height: 48vw;
   max-width: 660px;
   max-height: 660px;
-  background: radial-gradient(circle, rgba(155, 18, 52, 0.32) 0%, rgba(88, 28, 135, 0.18) 52%, transparent 75%);
+  background: radial-gradient(circle, rgba(50, 50, 65, 0.25) 0%, rgba(20, 20, 28, 0.20) 52%, transparent 75%);
   filter: blur(95px);
 }
 
@@ -82,7 +82,7 @@ html[data-theme="light"] .app-glass-canvas {
   height: 34vw;
   max-width: 460px;
   max-height: 460px;
-  background: radial-gradient(circle, rgba(225, 29, 72, 0.16) 0%, rgba(128, 0, 32, 0.06) 60%, transparent 78%);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.03) 0%, rgba(30, 30, 40, 0.15) 60%, transparent 78%);
   filter: blur(90px);
 }
 
@@ -99,49 +99,49 @@ html[data-theme="light"] .glass-orb-3 {
 }
 
 /* ============================================================
-   Dark Mode Frosted Burgundy Glass Surfaces (Layout Preserved)
+   Dark Mode Obsidian & Jet Black Liquid Glass Surfaces (Aksen Hitam)
    ============================================================ */
 html:not([data-theme="light"]) .bg-\[\#18080D\],
 html:not([data-theme="light"]) .bg-\[\#18070D\],
 html:not([data-theme="light"]) .bg-\[\#1F0B12\] {
-  background-color: rgba(34, 11, 20, 0.56);
-  backdrop-filter: blur(18px) saturate(145%);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
-  box-shadow: inset 0 1px 0 rgba(255, 226, 236, 0.08), 0 10px 28px -12px rgba(0, 0, 0, 0.52);
+  background-color: rgba(12, 12, 16, 0.84);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 12px 32px -12px rgba(0, 0, 0, 0.88);
 }
 
 html:not([data-theme="light"]) .bg-\[\#230C15\] {
-  background-color: rgba(38, 12, 23, 0.78);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  box-shadow: inset 0 1px 0 rgba(255, 226, 236, 0.12), 0 18px 40px -12px rgba(0, 0, 0, 0.65);
+  background-color: rgba(16, 16, 22, 0.90);
+  backdrop-filter: blur(28px) saturate(170%);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 20px 48px -12px rgba(0, 0, 0, 0.95);
 }
 
 .glass-modal-panel {
-  background: linear-gradient(145deg, rgba(72, 20, 42, 0.62) 0%, rgba(26, 8, 16, 0.54) 100%) !important;
-  backdrop-filter: blur(32px) saturate(200%) !important;
-  -webkit-backdrop-filter: blur(32px) saturate(200%) !important;
-  border-color: rgba(255, 224, 235, 0.32) !important;
+  background: linear-gradient(145deg, rgba(22, 22, 28, 0.92) 0%, rgba(10, 10, 14, 0.96) 100%) !important;
+  backdrop-filter: blur(36px) saturate(200%) !important;
+  -webkit-backdrop-filter: blur(36px) saturate(200%) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.35),
-    inset 0 -1.5px 0 rgba(255, 150, 180, 0.15),
-    0 32px 80px -16px rgba(0, 0, 0, 0.8) !important;
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1.5px 0 rgba(255, 255, 255, 0.05),
+    0 36px 90px -16px rgba(0, 0, 0, 0.95) !important;
 }
 
 .glass-modal-header {
-  background: rgba(255, 255, 255, 0.07) !important;
+  background: rgba(255, 255, 255, 0.04) !important;
   backdrop-filter: blur(18px) saturate(180%) !important;
   -webkit-backdrop-filter: blur(18px) saturate(180%) !important;
-  border-bottom: 1px solid rgba(255, 224, 235, 0.22) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .glass-modal-subcard {
-  background: rgba(255, 255, 255, 0.06) !important;
+  background: rgba(255, 255, 255, 0.035) !important;
   backdrop-filter: blur(20px) saturate(175%) !important;
   -webkit-backdrop-filter: blur(20px) saturate(175%) !important;
-  border-color: rgba(255, 224, 235, 0.22) !important;
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.22), 0 8px 24px -8px rgba(0, 0, 0, 0.4);
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.12), 0 8px 24px -8px rgba(0, 0, 0, 0.7);
 }
 
 html[data-theme="light"] .glass-modal-panel {
@@ -167,10 +167,10 @@ html:not([data-theme="light"]) .bg-\[\#16070C\],
 html:not([data-theme="light"]) .bg-\[\#14050A\],
 html:not([data-theme="light"]) .bg-\[\#220B13\],
 html:not([data-theme="light"]) .bg-\[\#12060A\] {
-  background-color: rgba(18, 5, 10, 0.48);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: inset 0 1px 0 rgba(255, 226, 236, 0.04);
+  background-color: rgba(6, 6, 8, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 html:not([data-theme="light"]) .bg-\[\#2A1019\],
@@ -182,10 +182,24 @@ html:not([data-theme="light"]) .bg-\[\#2F111C\],
 html:not([data-theme="light"]) .bg-\[\#250D16\],
 html:not([data-theme="light"]) .bg-\[\#1E0A11\],
 html:not([data-theme="light"]) .bg-\[\#2D101B\]\/45,
-html:not([data-theme="light"]) .bg-\[\#2C101A\]\/75 {
-  background-color: rgba(64, 20, 37, 0.44);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+html:not([data-theme="light"]) .bg-\[\#2C101A\]\/75,
+html:not([data-theme="light"]) .bg-\[\#2D101B\]\/80 {
+  background-color: rgba(20, 20, 26, 0.70);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+html:not([data-theme="light"]) .bg-\[\#361320\],
+html:not([data-theme="light"]) .bg-\[\#3A1523\],
+html:not([data-theme="light"]) .bg-\[\#4A1829\],
+html:not([data-theme="light"]) .bg-\[\#331520\],
+html:not([data-theme="light"]) .bg-\[\#3A1523\]\/75,
+html:not([data-theme="light"]) .bg-\[\#4C0519\]\/35 {
+  background-color: rgba(30, 30, 40, 0.85);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 html:not([data-theme="light"]) .hover\:bg-\[\#2A1019\]:hover,
@@ -196,8 +210,12 @@ html:not([data-theme="light"]) .hover\:bg-\[\#270E17\]:hover,
 html:not([data-theme="light"]) .hover\:bg-\[\#2F111C\]:hover,
 html:not([data-theme="light"]) .hover\:bg-\[\#250D16\]:hover,
 html:not([data-theme="light"]) .hover\:bg-\[\#1E0A11\]:hover,
-html:not([data-theme="light"]) .hover\:bg-\[\#230B14\]:hover {
-  background-color: rgba(155, 18, 52, 0.24);
+html:not([data-theme="light"]) .hover\:bg-\[\#230B14\]:hover,
+html:not([data-theme="light"]) .hover\:bg-\[\#361320\]:hover,
+html:not([data-theme="light"]) .hover\:bg-\[\#3A1523\]:hover,
+html:not([data-theme="light"]) .hover\:bg-\[\#361320\]\/65:hover,
+html:not([data-theme="light"]) .hover\:bg-rose-950\/60:hover {
+  background-color: rgba(45, 45, 58, 0.75);
 }
 
 html:not([data-theme="light"]) .border-\[\#3D1A26\],
@@ -205,7 +223,7 @@ html:not([data-theme="light"]) .border-\[\#331520\],
 html:not([data-theme="light"]) .border-\[\#2B1019\],
 html:not([data-theme="light"]) .divide-\[\#331520\] > :not(:last-child),
 html:not([data-theme="light"]) .divide-\[\#2B1019\] > :not(:last-child) {
-  border-color: rgba(255, 205, 222, 0.13);
+  border-color: rgba(255, 255, 255, 0.10);
 }
 
 html:not([data-theme="light"]) .border-\[\#4E2231\],
@@ -213,21 +231,51 @@ html:not([data-theme="light"]) .border-\[\#5E283B\],
 html:not([data-theme="light"]) .border-\[\#5E3A47\],
 html:not([data-theme="light"]) .border-\[\#6E223A\],
 html:not([data-theme="light"]) .border-\[\#7A233E\],
-html:not([data-theme="light"]) .border-\[\#8E2A48\] {
-  border-color: rgba(255, 205, 222, 0.22);
+html:not([data-theme="light"]) .border-\[\#8E2A48\],
+html:not([data-theme="light"]) .border-\[\#8E2A48\]\/80,
+html:not([data-theme="light"]) .border-\[\#7C1933\]\/70,
+html:not([data-theme="light"]) .border-\[\#B91C4A\]\/45,
+html:not([data-theme="light"]) .border-rose-400\/40,
+html:not([data-theme="light"]) .border-rose-400\/70 {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+html:not([data-theme="light"]) .hover\:border-\[\#5E283B\]:hover,
+html:not([data-theme="light"]) .hover\:border-\[\#4E2231\]:hover,
+html:not([data-theme="light"]) .hover\:border-\[\#3D1A26\]:hover {
+  border-color: rgba(255, 255, 255, 0.32);
 }
 
 html:not([data-theme="light"]) select option {
-  background-color: #1f0b12;
-  color: #faf2f5;
+  background-color: #0b0b0f;
+  color: #f8fafc;
 }
 
-/* Tactile glass specular gleam on primary gradient buttons */
-[class*="from-[#800020] to-"] {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 20px -6px rgba(128, 0, 32, 0.5);
+/* Primary actions and interactive elements in Dark Mode: Obsidian / Black liquid glass accent */
+html:not([data-theme="light"]) button[class*="from-[#800020] to-"]:not(.kta-virtual-card *),
+html:not([data-theme="light"]) a[class*="from-[#800020] to-"]:not(.kta-virtual-card *),
+html:not([data-theme="light"]) div:not(.kta-virtual-card):not(.kta-virtual-card *)[class*="from-[#800020] to-"] {
+  background-image: linear-gradient(135deg, #22222a 0%, #0c0c10 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 8px 24px -6px rgba(0, 0, 0, 0.9) !important;
+  color: #ffffff !important;
 }
 
-/* Custom burgundy dark scrollbar */
+html:not([data-theme="light"]) button[class*="from-[#800020] to-"]:not(.kta-virtual-card *):hover,
+html:not([data-theme="light"]) a[class*="from-[#800020] to-"]:not(.kta-virtual-card *):hover {
+  background-image: linear-gradient(135deg, #32323e 0%, #15151c 100%) !important;
+  border-color: rgba(255, 255, 255, 0.38) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48), 0 12px 28px -6px rgba(0, 0, 0, 0.95) !important;
+}
+
+html:not([data-theme="light"]) nav [class*="from-[#800020]/50"] {
+  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.05) 100%) !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 4px 14px rgba(0, 0, 0, 0.7) !important;
+  color: #ffffff !important;
+}
+
+/* Custom obsidian dark scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -238,12 +286,12 @@ html:not([data-theme="light"]) select option {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(155, 18, 52, 0.45);
+  background: rgba(255, 255, 255, 0.20);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(200, 30, 75, 0.65);
+  background: rgba(255, 255, 255, 0.36);
 }
 
 html[data-theme="light"] ::-webkit-scrollbar-track {

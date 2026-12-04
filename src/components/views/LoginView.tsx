@@ -41,6 +41,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 }) => {
   const [statusLoading, setStatusLoading] = useState(true);
   const [isSetupMode, setIsSetupMode] = useState(false);
+  const [isRegisterTab, setIsRegisterTab] = useState(false);
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -57,13 +58,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
         if (!res.ok) throw new Error('status_error');
         const data = (await res.json()) as AuthStatusResponse;
         if (!active) return;
-        setIsSetupMode(!data.configured);
+        const notConfigured = !data.configured;
+        setIsSetupMode(notConfigured);
+        setIsRegisterTab(notConfigured);
         if (data.usernameHint) {
           setUsername(data.usernameHint);
         }
       } catch {
         if (!active) return;
         setIsSetupMode(false);
+        setIsRegisterTab(false);
         setErrorMsg('Layanan autentikasi sedang tidak terjangkau. Muat ulang halaman.');
       } finally {
         if (active) setStatusLoading(false);
@@ -92,7 +96,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       return;
     }
 
-    if (isSetupMode) {
+    if (isRegisterTab) {
       if (cleanUser.length < 3) {
         setErrorMsg('Username atau email minimal 3 karakter.');
         return;
@@ -109,7 +113,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
     setSubmitting(true);
     try {
-      const endpoint = isSetupMode ? '/api/auth/setup' : '/api/auth/login';
+      const endpoint = isRegisterTab ? '/api/auth/setup' : '/api/auth/login';
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -123,7 +127,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
       };
 
       if (!res.ok || !payload.token || !payload.user) {
-        if (res.status === 409 && isSetupMode) {
+        if (res.status === 409 && isRegisterTab) {
+          setIsRegisterTab(false);
           setIsSetupMode(false);
         }
         const nextAttempts = failedAttempts + 1;
@@ -230,16 +235,42 @@ export const LoginView: React.FC<LoginViewProps> = ({
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
+                {/* Menu Tab: Masuk vs Buat Username & Sandi */}
+                <div className="flex rounded-xl bg-[#16070C] p-1 border border-[#4E2231] mb-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsRegisterTab(false)}
+                    className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${
+                      !isRegisterTab
+                        ? 'bg-gradient-to-r from-[#800020] to-[#4C0519] text-white shadow-md'
+                        : 'text-[#B894A1] hover:text-white'
+                    }`}
+                  >
+                    Masuk
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsRegisterTab(true)}
+                    className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${
+                      isRegisterTab
+                        ? 'bg-gradient-to-r from-[#800020] to-[#4C0519] text-white shadow-md'
+                        : 'text-[#B894A1] hover:text-white'
+                    }`}
+                  >
+                    Buat Username & Sandi
+                  </button>
+                </div>
+
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    {isSetupMode && <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />}
+                    {isRegisterTab && <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />}
                     <h2 className="text-base font-semibold text-white">
-                      {isSetupMode ? 'Aktivasi Akun Admin Pertama' : 'Masuk ke Dashboard'}
+                      {isRegisterTab ? 'Buat Username & Kata Sandi Baru' : 'Masuk ke Dashboard'}
                     </h2>
                   </div>
                   <p className="text-xs text-[#B894A1]">
-                    {isSetupMode
-                      ? 'Tentukan username dan kata sandi pengelola untuk mengamankan akses SIPRAMYA.'
+                    {isRegisterTab
+                      ? 'Daftarkan username dan kata sandi pengelola untuk akses admin SIPRAMYA.'
                       : 'Masukkan username/email dan kata sandi akun pengelola.'}
                   </p>
                 </div>
@@ -288,11 +319,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     <input
                       id="login-password"
                       type={showPassword ? 'text' : 'password'}
-                      autoComplete={isSetupMode ? 'new-password' : 'current-password'}
+                      autoComplete={isRegisterTab ? 'new-password' : 'current-password'}
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder={isSetupMode ? 'Minimal 6 karakter' : 'Masukkan kata sandi'}
+                      placeholder={isRegisterTab ? 'Minimal 6 karakter' : 'Masukkan kata sandi'}
                       className={`${inputClass} pr-10`}
                     />
                     <button
@@ -310,7 +341,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   </div>
                 </div>
 
-                {isSetupMode && (
+                {isRegisterTab && (
                   <div className="space-y-1.5">
                     <label
                       htmlFor="login-confirm-password"
@@ -342,14 +373,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   <span>
                     {submitting
                       ? 'Memverifikasi...'
-                      : isSetupMode
-                        ? 'Aktifkan & Masuk ke Dashboard'
+                      : isRegisterTab
+                        ? 'Buat Akun & Masuk'
                         : 'Masuk ke Dashboard'}
                   </span>
                   {!submitting && <ArrowRight className="w-4 h-4" />}
                 </button>
 
-                {failedAttempts >= 2 && !isSetupMode && (
+                {failedAttempts >= 2 && !isRegisterTab && (
                   <div className="pt-2 text-center">
                     <button
                       type="button"

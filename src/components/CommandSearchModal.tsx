@@ -8,6 +8,7 @@ interface CommandSearchModalProps {
   data: SipramukaData;
   onClose: () => void;
   onNavigate: (menuId: MenuId, submenuId: SubmenuId) => void;
+  onOpenHelp?: () => void;
 }
 
 interface SearchHit {
@@ -16,6 +17,7 @@ interface SearchHit {
   subtitle: string;
   menuId: MenuId;
   submenuId: SubmenuId;
+  isHelpAction?: boolean;
 }
 
 export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
@@ -23,6 +25,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   data,
   onClose,
   onNavigate,
+  onOpenHelp,
 }) => {
   const [query, setQuery] = useState('');
 
@@ -41,6 +44,17 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   const results = useMemo<SearchHit[]>(() => {
     const q = query.trim().toLowerCase();
     const hits: SearchHit[] = [];
+
+    if (!q || 'pusat bantuan panduan tutorial cara pakai help'.includes(q)) {
+      hits.push({
+        id: 'action-help',
+        title: 'Pusat Bantuan & Panduan Penggunaan',
+        subtitle: 'Penjelasan langkah demi langkah kelola kepengurusan, keanggotaan & inventaris',
+        menuId: 'dashboard',
+        submenuId: 'ringkasan',
+        isHelpAction: true,
+      });
+    }
 
     MENU_STRUCTURE.forEach((m) => {
       m.submenus.forEach((s) => {
@@ -169,7 +183,11 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                 key={hit.id}
                 type="button"
                 onClick={() => {
-                  onNavigate(hit.menuId, hit.submenuId);
+                  if (hit.isHelpAction && onOpenHelp) {
+                    onOpenHelp();
+                  } else {
+                    onNavigate(hit.menuId, hit.submenuId);
+                  }
                   onClose();
                 }}
                 className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#2E111C] transition-colors"

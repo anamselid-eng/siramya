@@ -5,6 +5,7 @@ import {
   CalendarDays,
   ChevronDown,
   ChevronsUpDown,
+  HelpCircle,
   Home,
   LayoutDashboard,
   LogOut,
@@ -28,6 +29,7 @@ interface SidebarProps {
   onToggleSection: (menuId: MenuId) => void;
   onNavigate: (menuId: MenuId, submenuId: SubmenuId) => void;
   onOpenSearch: () => void;
+  onOpenHelp?: () => void;
   onCloseMobile: () => void;
   onLogout?: () => void;
 }
@@ -59,8 +61,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleSection,
   onNavigate,
   onOpenSearch,
+  onOpenHelp,
   onCloseMobile,
-  onLogout,
 }) => {
   const isHomeActive = activeMenu === 'dashboard' && activeSubmenu === 'ringkasan';
 
@@ -196,8 +198,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </nav>
 
+        {/* Tombol Pusat Bantuan & Panduan */}
+        {onOpenHelp && (
+          <div className="px-3 pb-2 pt-1 border-t border-[#331520]">
+            <button
+              type="button"
+              onClick={onOpenHelp}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-[#C8A6B1] hover:text-white hover:bg-[#2C101A] transition-colors"
+            >
+              <HelpCircle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Pusat Bantuan & Panduan</span>
+            </button>
+          </div>
+        )}
+
         {/* Bottom User Profile Bar */}
-        <div className="p-3 border-t border-[#3D1A26] shrink-0 flex items-center gap-1.5">
+        <div className="p-3 border-t border-[#331520] shrink-0 flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => onNavigate('agenda', 'pengaturan')}
@@ -211,17 +227,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <ChevronsUpDown className="w-3.5 h-3.5 text-[#9C7683] shrink-0" />
           </button>
-          {onLogout && (
-            <button
-              type="button"
-              onClick={onLogout}
-              title="Keluar dari Dashboard"
-              aria-label="Keluar dari Dashboard"
-              className="p-2 rounded-lg border border-transparent hover:border-[#4E2231] text-[#B894A1] hover:bg-[#2C101A] hover:text-white transition-colors shrink-0"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          )}
         </div>
       </aside>
     </>

@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CommandSearchModal } from './components/CommandSearchModal';
 import { Header } from './components/Header';
+import { PusatBantuanModal } from './components/PusatBantuanModal';
 import { Sidebar } from './components/Sidebar';
 import { ToastContainer } from './components/ToastContainer';
 import { AgendaView } from './components/views/AgendaView';
@@ -14,7 +15,6 @@ import { InventarisView } from './components/views/InventarisView';
 import { KarierView } from './components/views/KarierView';
 import { KeanggotaanView } from './components/views/KeanggotaanView';
 import { KepengurusanView } from './components/views/KepengurusanView';
-import { AuthSession, LoginView } from './components/views/LoginView';
 import { useSipramukaStore } from './store/useSipramukaStore';
 import { CheckInResult, MenuId, SubmenuId } from './types/sipramuka';
 
@@ -59,7 +59,7 @@ export default function App() {
     syncWithGasEndpoint,
   } = useSipramukaStore();
 
-  const [authSession, setAuthSession] = useState<AuthSession | null>(null);
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [pendingDeepLinkCode, setPendingDeepLinkCode] = useState<string | null>(null);
   const [activeMenu, setActiveMenu] = useState<MenuId>('dashboard');
   const [activeSubmenu, setActiveSubmenu] = useState<SubmenuId>('ringkasan');
@@ -90,14 +90,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!authSession || !pendingDeepLinkCode) return;
+    if (!pendingDeepLinkCode) return;
     setActiveMenu('agenda');
     setActiveSubmenu('cek-in-qr');
     setExpandedMenus((prev) => ({ ...prev, agenda: true }));
     const result = checkInByTicketCode(pendingDeepLinkCode);
     setInitialCheckInResult(result);
     setPendingDeepLinkCode(null);
-  }, [authSession, pendingDeepLinkCode, checkInByTicketCode]);
+  }, [pendingDeepLinkCode, checkInByTicketCode]);
 
   useEffect(() => {
     const mode = data.pengaturanAgenda.themeMode === 'light' ? 'light' : 'dark';
@@ -138,61 +138,6 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
-    const token = localStorage.getItem('sipramya_token');
-    if (!token) return;
-    fetch('/api/auth/session', {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((res) => res.json())
-      .then((payload) => {
-        if (payload.authenticated && payload.user) {
-          setAuthSession({
-            token,
-            username: payload.user.username,
-            role: payload.user.role,
-          });
-        }
-      })
-      .catch(() => {});
-  }, []);
-
-  const handleAuthenticated = (session: AuthSession) => {
-    localStorage.setItem('sipramya_token', session.token);
-    setAuthSession(session);
-    addToast('Berhasil masuk ke Dashboard SIPRAMYA.', 'success');
-  };
-
-  const handleLogout = async () => {
-    const token = authSession?.token;
-    localStorage.removeItem('sipramya_token');
-    setAuthSession(null);
-    setIsMobileSidebarOpen(false);
-    setIsSearchOpen(false);
-    if (token) {
-      try {
-        await fetch('/api/auth/logout', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-      } catch {
-        // Ignore network error during logout cleanup
-      }
-    }
-    addToast('Anda telah keluar dari sesi dashboard.', 'info');
-  };
-
-  if (!authSession) {
-    return (
-      <LoginView
-        namaGugusDepan={data.pengaturanAgenda.namaGugusDepan}
-        themeMode={data.pengaturanAgenda.themeMode === 'light' ? 'light' : 'dark'}
-        onToggleTheme={(mode) => updatePengaturan({ themeMode: mode })}
-        onAuthenticated={handleAuthenticated}
-      />
-    );
-  }
-
   return (
     <div className="relative flex h-screen overflow-hidden app-glass-canvas text-[#F8EEF1]">
       {/* Latar cahaya ambient halus untuk efek kedalaman glassmorphism */}
@@ -216,8 +161,8 @@ export default function App() {
         onToggleSection={handleToggleSection}
         onNavigate={handleNavigate}
         onOpenSearch={() => setIsSearchOpen(true)}
+        onOpenHelp={() => setIsHelpOpen(true)}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
-        onLogout={handleLogout}
       />
 
       <div className="relative z-10 flex-1 flex flex-col min-w-0 overflow-hidden">
@@ -229,6 +174,7 @@ export default function App() {
           onToggleSidebar={handleToggleSidebar}
           onSync={() => syncWithGasEndpoint()}
           onNavigate={handleNavigate}
+          onOpenHelp={() => setIsHelpOpen(true)}
         />
 
         <main className="flex-1 overflow-y-auto p-4 sm:p-6">
@@ -320,6 +266,13 @@ export default function App() {
         isOpen={isSearchOpen}
         data={data}
         onClose={() => setIsSearchOpen(false)}
+        onNavigate={handleNavigate}
+        onOpenHelp={() => setIsHelpOpen(true)}
+      />
+
+      <PusatBantuanModal
+        isOpen={isHelpOpen}
+        onClose={() => setIsHelpOpen(false)}
         onNavigate={handleNavigate}
       />
 

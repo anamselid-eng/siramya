@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, PanelLeft, RefreshCw } from 'lucide-react';
+import { Bell, HelpCircle, PanelLeft, RefreshCw } from 'lucide-react';
 import { MENU_STRUCTURE } from '../data/seedData';
 import { MenuId, SipramukaData, SubmenuId } from '../types/sipramuka';
 
@@ -11,6 +11,7 @@ interface HeaderProps {
   onToggleSidebar: () => void;
   onSync: () => void;
   onNavigate: (menuId: MenuId, submenuId: SubmenuId) => void;
+  onOpenHelp?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -21,6 +22,7 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleSidebar,
   onSync,
   onNavigate,
+  onOpenHelp,
 }) => {
   const [notifOpen, setNotifOpen] = useState(false);
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
@@ -77,7 +79,20 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      <div ref={notifContainerRef} className="flex items-center gap-2 shrink-0 relative">
+      <div ref={notifContainerRef} className="flex items-center gap-1.5 sm:gap-2 shrink-0 relative">
+        {onOpenHelp && (
+          <button
+            type="button"
+            onClick={onOpenHelp}
+            title="Pusat Bantuan & Panduan Penggunaan"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[#C8A6B1] hover:bg-[#2C101A] hover:text-white transition-colors"
+            aria-label="Pusat Bantuan & Panduan Penggunaan"
+          >
+            <HelpCircle className="w-4 h-4 text-amber-400" />
+            <span className="hidden sm:inline text-xs font-medium">Bantuan</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onSync}

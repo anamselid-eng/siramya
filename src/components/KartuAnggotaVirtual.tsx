@@ -152,16 +152,16 @@ export const KartuAnggotaVirtual: React.FC<KartuAnggotaVirtualProps> = ({
       ref={cardRef}
       className="kta-virtual-card relative w-full max-w-[330px] aspect-[5/8] mx-auto rounded-2xl overflow-hidden bg-white shadow-2xl border border-rose-950/15 flex flex-col justify-between select-none"
     >
-      {/* Layer 1: Header Atas Putih — Logo Kiri & Logo Kanan */}
-      <div className="relative z-20 px-3.5 pt-3.5 flex items-start justify-between gap-2 pointer-events-none">
-        <div className="flex flex-col items-start min-w-0 flex-1">
+      {/* Layer 1: Header Atas Putih — Logo Kiri Geser ke Bawah & Kanan */}
+      <div className="relative z-25 px-4 pt-4 sm:pt-4.5 flex items-start justify-between gap-2 pointer-events-none">
+        <div className="flex flex-col items-start min-w-0 flex-1 pl-1 pt-1">
           <img
             src={leftLogoSrc}
             alt={`Logo ${bottomOrgText}`}
             draggable={false}
             referrerPolicy="no-referrer"
             data-kta-org-logo="true"
-            className="h-9 sm:h-10 w-auto max-w-[108px] object-contain object-left"
+            className="h-8 sm:h-9 w-auto max-w-[102px] object-contain object-left"
           />
           <span className="mt-1 text-[7.5px] sm:text-[8px] font-bold tracking-[0.03em] text-[#1E293B] leading-[1.25] break-words">
             {topOrgCaption}
@@ -169,14 +169,6 @@ export const KartuAnggotaVirtual: React.FC<KartuAnggotaVirtualProps> = ({
         </div>
 
         <div className="flex flex-col items-end shrink-0 pt-0.5">
-          <img
-            src={KTA_RIGHT_LOGO}
-            alt="PRAMUKA Indonesia Scout Movement"
-            draggable={false}
-            data-kta-pramuka-logo="true"
-            className="h-7 sm:h-8 w-auto max-w-[112px] object-contain object-right"
-          />
-
           {isValidBadge && (
             <span className="mt-1 px-2 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold tracking-wider">
               VALID

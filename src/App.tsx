@@ -156,23 +156,6 @@ export default function App() {
     addToast('Anda telah keluar dari sesi dashboard.', 'info');
   };
 
-  if (!authSession) {
-    return (
-      <>
-        <LoginView
-          namaGugusDepan={data.pengaturanAgenda.namaGugusDepan}
-          themeMode={data.pengaturanAgenda.themeMode === 'light' ? 'light' : 'dark'}
-          onToggleTheme={(mode) => updatePengaturan({ themeMode: mode })}
-          onAuthenticated={(session) => {
-            setAuthSession(session);
-            addToast(`Selamat datang di SIPRAMYA, ${session.username}.`, 'success');
-          }}
-        />
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-      </>
-    );
-  }
-
   return (
     <div className="relative flex h-screen overflow-hidden app-glass-canvas text-[#F8EEF1]">
       {/* Latar cahaya ambient halus untuk efek kedalaman glassmorphism */}

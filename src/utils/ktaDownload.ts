@@ -268,24 +268,22 @@ async function renderKtaCanvas(
   ctx.fillStyle = bottomGrad;
   ctx.fillRect(0, gradTop, W, H - gradTop);
 
-  // Top Header Row
-  const padX = 14 * S;
-  const padTop = 14 * S;
+  // Top Header Row (Left logo shifted down & right, right logo removed)
+  const padX = 16 * S;
+  const padTop = 16 * S;
   const bottomOrgText = options.organisasi || options.gugusDepan || 'Gerakan Pramuka';
   const topOrgCaption = bottomOrgText.toUpperCase();
   const KTA_DEFAULT_LEFT_LOGO =
     '/assets/aistudio/1000128264_5cde1fc09840105519ee673702877afc-17_5_2025__00.48.56_20261204_204123_0000_8660ed1a.png';
-  const KTA_RIGHT_LOGO =
-    '/assets/aistudio/1000142168_ea8c03874b2e29c70f3aedf3c87ab5a7-10_6_2025__06.30.19_20261204_204107_0000_51c265ec.png';
 
-  // Top-Left: Uploaded Org Logo or Default Second Shared Logo
+  // Top-Left: Uploaded Org Logo or Default Second Shared Logo (shifted down & right)
   const leftLogoSrc =
     allowExternalImages && options.orgLogo ? options.orgLogo : KTA_DEFAULT_LEFT_LOGO;
   let drewOrgLogo = false;
   try {
     const logoImg = await loadImage(leftLogoSrc, Boolean(options.orgLogo && allowExternalImages));
-    const maxLogoH = 40 * S;
-    const maxLogoW = 108 * S;
+    const maxLogoH = 36 * S;
+    const maxLogoW = 100 * S;
     const ratio = logoImg.naturalWidth / Math.max(1, logoImg.naturalHeight);
     let drawW = maxLogoH * ratio;
     let drawH = maxLogoH;
@@ -293,7 +291,7 @@ async function renderKtaCanvas(
       drawW = maxLogoW;
       drawH = drawW / ratio;
     }
-    ctx.drawImage(logoImg, padX, padTop, drawW, drawH);
+    ctx.drawImage(logoImg, padX + 6 * S, padTop + 8 * S, drawW, drawH);
 
     ctx.fillStyle = '#1E293B';
     ctx.font = `700 ${Math.round(7.5 * S)}px "DM Sans", system-ui, sans-serif`;
@@ -301,7 +299,7 @@ async function renderKtaCanvas(
     ctx.textBaseline = 'top';
     const topLines = wrapTextLines(ctx, topOrgCaption, 168 * S, 2);
     topLines.forEach((line, idx) => {
-      ctx.fillText(line, padX, padTop + drawH + (4 + idx * 10) * S);
+      ctx.fillText(line, padX + 6 * S, padTop + 8 * S + drawH + (4 + idx * 10) * S);
     });
     drewOrgLogo = true;
   } catch {
@@ -313,42 +311,21 @@ async function renderKtaCanvas(
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#991B1B';
     ctx.font = `800 italic ${Math.round(11 * S)}px "Plus Jakarta Sans", system-ui, sans-serif`;
-    ctx.fillText('SIPRAMYA', padX, padTop + 3 * S);
+    ctx.fillText('SIPRAMYA', padX + 6 * S, padTop + 8 * S);
 
     ctx.fillStyle = '#1E293B';
     ctx.font = `700 ${Math.round(7.5 * S)}px "DM Sans", system-ui, sans-serif`;
     const topLines = wrapTextLines(ctx, topOrgCaption, 168 * S, 2);
     topLines.forEach((line, idx) => {
-      ctx.fillText(line, padX, padTop + (18 + idx * 10) * S);
+      ctx.fillText(line, padX + 6 * S, padTop + 8 * S + (16 + idx * 10) * S);
     });
-  }
-
-  // Top-Right: First Shared PRAMUKA Indonesia Scout Movement Logo
-  try {
-    const rightLogoImg = await loadImage(KTA_RIGHT_LOGO, false);
-    const maxRightH = 30 * S;
-    const maxRightW = 112 * S;
-    const rightRatio = rightLogoImg.naturalWidth / Math.max(1, rightLogoImg.naturalHeight);
-    let drawRightW = maxRightH * rightRatio;
-    let drawRightH = maxRightH;
-    if (drawRightW > maxRightW) {
-      drawRightW = maxRightW;
-      drawRightH = drawRightW / rightRatio;
-    }
-    ctx.drawImage(rightLogoImg, W - padX - drawRightW, padTop + 2 * S, drawRightW, drawRightH);
-  } catch {
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = '#0F172A';
-    ctx.font = `900 ${Math.round(14 * S)}px "Plus Jakarta Sans", system-ui, sans-serif`;
-    ctx.fillText('PRAMUKA', W - padX, padTop + 8 * S);
   }
 
   if (options.isValidBadge) {
     const badgeW = 44 * S;
     const badgeH = 16 * S;
     const badgeX = W - padX - badgeW;
-    const badgeY = padTop + 38 * S;
+    const badgeY = padTop + 14 * S;
     drawRoundedRectPath(ctx, badgeX, badgeY, badgeW, badgeH, 4 * S);
     ctx.fillStyle = '#059669';
     ctx.fill();

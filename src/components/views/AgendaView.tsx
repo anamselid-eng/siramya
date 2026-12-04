@@ -1,0 +1,1355 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Download,
+  ExternalLink,
+  MessageCircle,
+  Moon,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Send,
+  Sun,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import {
+  Agenda,
+  CheckInResult,
+  MenuId,
+  PengaturanAgenda,
+  PesertaAgenda,
+  SipramukaData,
+  SubmenuId,
+} from '../../types/sipramuka';
+import { copyJSONToClipboard, downloadJSON } from '../../utils/exportUtils';
+import { Modal } from '../Modal';
+import { CheckInQrPanel } from './CheckInQrPanel';
+
+interface AgendaViewProps {
+  activeSubmenu: SubmenuId;
+  data: SipramukaData;
+  initialCheckInResult?: CheckInResult | null;
+  onNavigate: (menuId: MenuId, submenuId: SubmenuId) => void;
+  onAddAgenda: (payload: Omit<Agenda, 'id'>) => void;
+  onUpdateAgenda: (id: number, updates: Partial<Agenda>) => void;
+  onDeleteAgenda: (id: number) => void;
+  onAddPeserta: (
+    payload: Omit<PesertaAgenda, 'id' | 'kodeTiket' | 'checkin' | 'waktuCheckin'> & {
+      kodeTiket?: string;
+    }
+  ) => void;
+  onDeletePeserta: (id: number) => void;
+  onCheckInByCode: (kodeOrNta: string) => CheckInResult;
+  onUndoCheckIn: (id: number) => void;
+  onUpdatePengaturan: (updates: Partial<PengaturanAgenda>) => void;
+  onImportBackup: (jsonText: string) => boolean;
+  onResetSeed: () => void;
+  onSyncGas: (url?: string) => void;
+  onNotify: (msg: string, type: 'success' | 'error' | 'info') => void;
+}
+
+const inputClass =
+  'w-full px-3 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] text-[#FAF2F5] placeholder:text-[#9C7683] text-sm focus:outline-none focus:border-[#C81E4B]';
+
+const MONTHS_ID = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+const MONTH_INDEX: Record<string, number> = {
+  januari: 0,
+  februari: 1,
+  maret: 2,
+  april: 3,
+  mei: 4,
+  juni: 5,
+  juli: 6,
+  agustus: 7,
+  september: 8,
+  oktober: 9,
+  november: 10,
+  desember: 11,
+};
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function formatISODatesToIndonesian(startISO: string, endISO?: string): string {
+  if (!startISO) return '';
+  const [y1, m1, d1] = startISO.split('-').map(Number);
+  if (!y1 || !m1 || !d1) return startISO;
+  const monthName1 = MONTHS_ID[m1 - 1] ?? '';
+
+  if (endISO && endISO !== startISO) {
+    const [y2, m2, d2] = endISO.split('-').map(Number);
+    if (y2 && m2 && d2) {
+      const monthName2 = MONTHS_ID[m2 - 1] ?? '';
+      if (y1 === y2 && m1 === m2) {
+        return `${d1} - ${d2} ${monthName1} ${y1}`;
+      }
+      if (y1 === y2) {
+        return `${d1} ${monthName1} - ${d2} ${monthName2} ${y1}`;
+      }
+      return `${d1} ${monthName1} ${y1} - ${d2} ${monthName2} ${y2}`;
+    }
+  }
+  return `${d1} ${monthName1} ${y1}`;
+}
+
+function parseIndonesianDateRangeToISO(tanggalStr?: string): { start: string; end: string } {
+  if (!tanggalStr) return { start: '', end: '' };
+  const trimmed = tanggalStr.trim();
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return { start: trimmed, end: '' };
+  }
+
+  const sameMonthRange = trimmed.match(/^(\d{1,2})\s*[-–]\s*(\d{1,2})\s+([a-zA-Z]+)\s+(\d{4})$/);
+  if (sameMonthRange) {
+    const mIdx = MONTH_INDEX[sameMonthRange[3].toLowerCase()];
+    if (mIdx !== undefined) {
+      const year = Number(sameMonthRange[4]);
+      const d1 = Number(sameMonthRange[1]);
+      const d2 = Number(sameMonthRange[2]);
+      return {
+        start: `${year}-${pad2(mIdx + 1)}-${pad2(d1)}`,
+        end: `${year}-${pad2(mIdx + 1)}-${pad2(d2)}`,
+      };
+    }
+  }
+
+  const singleDate = trimmed.match(/^(\d{1,2})\s+([a-zA-Z]+)\s+(\d{4})$/);
+  if (singleDate) {
+    const mIdx = MONTH_INDEX[singleDate[2].toLowerCase()];
+    if (mIdx !== undefined) {
+      const year = Number(singleDate[3]);
+      const d1 = Number(singleDate[1]);
+      return {
+        start: `${year}-${pad2(mIdx + 1)}-${pad2(d1)}`,
+        end: '',
+      };
+    }
+  }
+
+  return { start: '', end: '' };
+}
+
+function parseTimeRange(waktuStr?: string): { start: string; end: string } {
+  if (!waktuStr) return { start: '08:00', end: '16:00' };
+  const matches = waktuStr.match(/\d{2}:\d{2}/g);
+  if (!matches || matches.length === 0) return { start: '08:00', end: '' };
+  if (matches.length === 1) return { start: matches[0], end: '' };
+  return { start: matches[0], end: matches[1] };
+}
+
+function normalizeWhatsAppNumber(phone?: string): string | null {
+  if (!phone) return null;
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) return null;
+  if (digits.startsWith('62')) return digits;
+  if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+  return `62${digits}`;
+}
+
+
+
+const GAS_BRIDGE_SNIPPET = `function doGet(e) {
+  if (e && e.parameter && e.parameter.action === 'getAllAppData') {
+    const data = getAllAppData();
+    return ContentService
+      .createTextOutput(JSON.stringify(data))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+  initDatabase();
+  return HtmlService.createHtmlOutputFromFile('Index');
+}`;
+
+interface AgendaFormModalContentProps {
+  editingAcara: Agenda | null;
+  onCancel: () => void;
+  onSave: (payload: Omit<Agenda, 'id'>) => void;
+}
+
+const AgendaFormModalContent: React.FC<AgendaFormModalContentProps> = ({
+  editingAcara,
+  onCancel,
+  onSave,
+}) => {
+  const parsedDates = parseIndonesianDateRangeToISO(editingAcara?.tanggal);
+  const parsedTimes = parseTimeRange(editingAcara?.waktu);
+
+  const [nama, setNama] = useState(editingAcara?.nama ?? '');
+  const [status, setStatus] = useState<Agenda['status']>(
+    editingAcara?.status ?? 'Pendaftaran Dibuka'
+  );
+  const [tanggalMulai, setTanggalMulai] = useState(parsedDates.start);
+  const [tanggalSelesai, setTanggalSelesai] = useState(parsedDates.end);
+  const [jamMulai, setJamMulai] = useState(parsedTimes.start);
+  const [jamSelesai, setJamSelesai] = useState(parsedTimes.end);
+  const [lokasi, setLokasi] = useState(editingAcara?.lokasi ?? '');
+  const [kuota, setKuota] = useState(editingAcara?.kuota ?? 100);
+  const [catatan, setCatatan] = useState(editingAcara?.catatan ?? '');
+
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const formattedDate =
+      formatISODatesToIndonesian(tanggalMulai, tanggalSelesai) ||
+      editingAcara?.tanggal ||
+      tanggalMulai;
+    const formattedTime = jamMulai
+      ? jamSelesai
+        ? `${jamMulai} - ${jamSelesai} WIB`
+        : `${jamMulai} WIB`
+      : '';
+
+    onSave({
+      nama: nama.trim(),
+      tanggal: formattedDate,
+      waktu: formattedTime || undefined,
+      lokasi: lokasi.trim(),
+      kuota: Math.max(1, Number(kuota) || 100),
+      terdaftar: editingAcara?.terdaftar ?? 0,
+      status,
+      catatan: catatan.trim() || undefined,
+    });
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4 text-sm">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Nama Kegiatan</label>
+          <input
+            required
+            type="text"
+            value={nama}
+            onChange={(e) => setNama(e.target.value)}
+            placeholder="Contoh: Perkemahan Bakti & Pelantikan"
+            className={inputClass}
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Status</label>
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value as Agenda['status'])}
+            className={inputClass}
+          >
+            <option value="Pendaftaran Dibuka">Pendaftaran Dibuka</option>
+            <option value="Akan Datang">Akan Datang</option>
+            <option value="Berlangsung">Berlangsung</option>
+            <option value="Selesai">Selesai</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+            Tanggal Pelaksanaan (Mulai)
+          </label>
+          <input
+            required
+            type="date"
+            value={tanggalMulai}
+            onChange={(e) => setTanggalMulai(e.target.value)}
+            className={`${inputClass} [color-scheme:dark]`}
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+            Tanggal Selesai (Opsional)
+          </label>
+          <input
+            type="date"
+            value={tanggalSelesai}
+            min={tanggalMulai || undefined}
+            onChange={(e) => setTanggalSelesai(e.target.value)}
+            className={`${inputClass} [color-scheme:dark]`}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+            Waktu & Jam Mulai
+          </label>
+          <input
+            required
+            type="time"
+            value={jamMulai}
+            onChange={(e) => setJamMulai(e.target.value)}
+            className={`${inputClass} [color-scheme:dark]`}
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+            Jam Selesai (Opsional)
+          </label>
+          <input
+            type="time"
+            value={jamSelesai}
+            onChange={(e) => setJamSelesai(e.target.value)}
+            className={`${inputClass} [color-scheme:dark]`}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="sm:col-span-2">
+          <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Lokasi</label>
+          <input
+            required
+            type="text"
+            value={lokasi}
+            onChange={(e) => setLokasi(e.target.value)}
+            placeholder="Bumi Perkemahan Cibubur"
+            className={inputClass}
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Kuota Peserta</label>
+          <input
+            required
+            type="number"
+            min={1}
+            value={kuota}
+            onChange={(e) => setKuota(Number(e.target.value))}
+            className={`${inputClass} tabular-nums`}
+          />
+        </div>
+      </div>
+
+      <div>
+        <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Catatan</label>
+        <textarea
+          rows={3}
+          value={catatan}
+          onChange={(e) => setCatatan(e.target.value)}
+          placeholder="Perlengkapan wajib, dresscode seragam pramuka, atau informasi tambahan..."
+          className={`${inputClass} resize-y`}
+        />
+      </div>
+
+      <div className="pt-2 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="px-4 py-2 rounded-lg border border-[#4E2231] text-[#DFC7CF] hover:bg-[#2C101A] font-medium"
+        >
+          Batal
+        </button>
+        <button
+          type="submit"
+          className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white font-semibold"
+        >
+          {editingAcara ? 'Simpan Perubahan' : 'Terbitkan Agenda'}
+        </button>
+      </div>
+    </form>
+  );
+};
+
+interface UndanganRecipient {
+  key: string;
+  nama: string;
+  peran: string;
+  kategori: 'Pengurus' | 'Anggota';
+  noTelepon?: string;
+}
+
+export const AgendaView: React.FC<AgendaViewProps> = ({
+  activeSubmenu,
+  data,
+  initialCheckInResult,
+  onNavigate,
+  onAddAgenda,
+  onUpdateAgenda,
+  onDeleteAgenda,
+  onAddPeserta,
+  onDeletePeserta,
+  onCheckInByCode,
+  onUndoCheckIn,
+  onUpdatePengaturan,
+  onImportBackup,
+  onResetSeed,
+  onSyncGas,
+  onNotify,
+}) => {
+  const [search, setSearch] = useState('');
+  const [kegiatanFilter, setKegiatanFilter] = useState<string>('Semua');
+
+  const [acaraModalOpen, setAcaraModalOpen] = useState(false);
+  const [editingAcara, setEditingAcara] = useState<Agenda | null>(null);
+  const [pesertaModalOpen, setPesertaModalOpen] = useState(false);
+  const [showGasSnippet, setShowGasSnippet] = useState(false);
+
+  // Undangan WhatsApp Modal state
+  const [undanganModalOpen, setUndanganModalOpen] = useState(false);
+  const [undanganAgendaName, setUndanganAgendaName] = useState(data.agenda[0]?.nama ?? '');
+  const [undanganCatatan, setUndanganCatatan] = useState('');
+  const [recipientSearch, setRecipientSearch] = useState('');
+  const [selectedRecipients, setSelectedRecipients] = useState<string[]>([]);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const allRecipients = useMemo<UndanganRecipient[]>(() => {
+    const list: UndanganRecipient[] = [];
+    data.pengurus.forEach((p) => {
+      list.push({
+        key: `pengurus-${p.id}`,
+        nama: p.nama,
+        peran: `${p.jabatan} · ${p.unit}`,
+        kategori: 'Pengurus',
+        noTelepon: p.noTelepon,
+      });
+    });
+    data.anggota.forEach((a) => {
+      list.push({
+        key: `anggota-${a.id}`,
+        nama: a.nama,
+        peran: `${a.golongan} ${a.tingkatan} · ${a.ambalan}`,
+        kategori: 'Anggota',
+        noTelepon: a.noTelepon,
+      });
+    });
+    return list;
+  }, [data.pengurus, data.anggota]);
+
+  const filteredRecipients = useMemo(() => {
+    const q = recipientSearch.trim().toLowerCase();
+    return allRecipients.filter(
+      (r) =>
+        !q ||
+        r.nama.toLowerCase().includes(q) ||
+        r.peran.toLowerCase().includes(q) ||
+        (r.noTelepon ?? '').includes(q)
+    );
+  }, [allRecipients, recipientSearch]);
+
+  const selectedAgendaObj = useMemo(
+    () => data.agenda.find((a) => a.nama === undanganAgendaName) ?? data.agenda[0] ?? null,
+    [data.agenda, undanganAgendaName]
+  );
+
+  const buildUndanganMessage = (recipientName?: string) => {
+    const sapaan = recipientName ? `Salam Pramuka, ${recipientName}.` : 'Salam Pramuka.';
+    const detailJadwal = selectedAgendaObj
+      ? [
+          `Kegiatan: *${selectedAgendaObj.nama}*`,
+          `Tanggal: ${selectedAgendaObj.tanggal}`,
+          selectedAgendaObj.waktu ? `Waktu: ${selectedAgendaObj.waktu}` : null,
+          `Lokasi: ${selectedAgendaObj.lokasi}`,
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : `Kegiatan: *${undanganAgendaName}*`;
+
+    const noteLine = undanganCatatan.trim()
+      ? `\n\nCatatan:\n${undanganCatatan.trim()}`
+      : selectedAgendaObj?.catatan
+      ? `\n\nCatatan:\n${selectedAgendaObj.catatan}`
+      : '';
+
+    return `${sapaan}\n\nDengan hormat kami mengundang Kakak/Adik untuk menghadiri agenda ${data.pengaturanAgenda.namaGugusDepan}:\n${detailJadwal}${noteLine}\n\nTerima kasih atas kehadiran dan partisipasinya.`;
+  };
+
+  const filteredPeserta = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return data.pesertaAgenda.filter((p) => {
+      const matchKegiatan = kegiatanFilter === 'Semua' || p.acara === kegiatanFilter;
+      const matchQuery =
+        !q ||
+        p.nama.toLowerCase().includes(q) ||
+        p.nta.toLowerCase().includes(q) ||
+        p.sangga.toLowerCase().includes(q) ||
+        p.acara.toLowerCase().includes(q);
+      return matchKegiatan && matchQuery;
+    });
+  }, [data.pesertaAgenda, search, kegiatanFilter]);
+
+  const organisasiList = useMemo(() => {
+    const set = new Set<string>();
+    data.organisasi.forEach((o) => set.add(o.nama));
+    set.add('Umum / Gugus Depan');
+    return Array.from(set);
+  }, [data.organisasi]);
+
+  if (activeSubmenu === 'peserta-kegiatan') {
+    return (
+      <div className="space-y-5">
+        <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 flex-1">
+            <div className="relative flex-1 min-w-[220px] max-w-sm">
+              <Search className="w-4 h-4 text-[#B894A1] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari nama peserta, NTA, atau organisasi..."
+                className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] text-[#FAF2F5] placeholder:text-[#9C7683] text-sm focus:outline-none focus:border-[#C81E4B]"
+              />
+            </div>
+
+            <select
+              value={kegiatanFilter}
+              onChange={(e) => setKegiatanFilter(e.target.value)}
+              className="px-3 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] text-[#F8EEF1] text-sm focus:outline-none focus:border-[#C81E4B]"
+              aria-label="Filter pilihan kegiatan"
+            >
+              <option value="Semua">Semua Pilihan Kegiatan</option>
+              {data.agenda.map((ev) => (
+                <option key={ev.id} value={ev.nama}>
+                  {ev.nama}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setPesertaModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tambah Peserta</span>
+          </button>
+        </div>
+
+        <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] overflow-hidden">
+          {filteredPeserta.length === 0 ? (
+            <div className="p-10 text-center space-y-3">
+              <p className="text-sm text-[#B894A1]">
+                Belum ada peserta kegiatan yang sesuai filter.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-[#16070C] border-b border-[#3D1A26] text-xs font-semibold text-[#B894A1]">
+                    <th className="py-3 px-4">Nama Peserta</th>
+                    <th className="py-3 px-4">NTA</th>
+                    <th className="py-3 px-4">Organisasi</th>
+                    <th className="py-3 px-4">Kegiatan</th>
+                    <th className="py-3 px-4">Kehadiran</th>
+                    <th className="py-3 px-4">Waktu</th>
+                    <th className="py-3 px-4 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#331520]">
+                  {filteredPeserta.map((p) => (
+                    <tr key={p.id} className="hover:bg-[#2A1019] transition-colors">
+                      <td className="py-3 px-4 font-semibold text-white whitespace-nowrap">
+                        {p.nama}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-xs text-[#B894A1] tabular-nums whitespace-nowrap">
+                        {p.nta}
+                      </td>
+                      <td className="py-3 px-4 text-[#DFC7CF] whitespace-nowrap">{p.sangga}</td>
+                      <td className="py-3 px-4 text-xs text-[#B894A1]">{p.acara}</td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {p.checkin ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Hadir</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-xs text-[#B894A1]">
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>Belum</span>
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-xs text-[#B894A1] tabular-nums whitespace-nowrap">
+                        {p.waktuCheckin}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-2 text-xs font-medium">
+                          {p.checkin ? (
+                            <button
+                              type="button"
+                              onClick={() => onUndoCheckIn(p.id)}
+                              className="px-2.5 py-1 rounded-md border border-[#4E2231] bg-[#16070C] text-[#DFC7CF] hover:text-white"
+                            >
+                              Batal Hadir
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onCheckInByCode(p.nta || p.kodeTiket)}
+                              className="px-2.5 py-1 rounded-md bg-gradient-to-r from-[#800020] to-[#4C0519] text-white font-semibold"
+                            >
+                              Cek In
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onDeletePeserta(p.id)}
+                            title="Hapus Peserta"
+                            aria-label={`Hapus ${p.nama}`}
+                            className="p-1.5 rounded-lg border border-rose-900/70 bg-[#16070C] hover:bg-rose-950/60 text-rose-400 transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <Modal
+          isOpen={pesertaModalOpen}
+          title="Daftarkan Peserta Kegiatan"
+          onClose={() => setPesertaModalOpen(false)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const fd = new FormData(e.currentTarget);
+              onAddPeserta({
+                nama: String(fd.get('nama') || '').trim(),
+                nta: String(fd.get('nta') || '').trim(),
+                acara: String(fd.get('acara') || ''),
+                sangga: String(fd.get('sangga') || '').trim(),
+              });
+              setPesertaModalOpen(false);
+            }}
+            className="space-y-4 text-sm"
+          >
+            <div>
+              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Nama Peserta</label>
+              <input
+                required
+                name="nama"
+                placeholder="Nama lengkap peserta"
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">NTA</label>
+              <input
+                required
+                name="nta"
+                placeholder="09.01.045.202605"
+                className={`${inputClass} font-mono`}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                Agenda Kegiatan
+              </label>
+              <select
+                name="acara"
+                defaultValue={data.agenda[0]?.nama ?? 'PERSAMI & Pelantikan Bantara'}
+                className={inputClass}
+              >
+                {data.agenda.map((a) => (
+                  <option key={a.id} value={a.nama}>
+                    {a.nama}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Organisasi</label>
+              <select
+                name="sangga"
+                defaultValue={organisasiList[0] ?? 'Umum / Gugus Depan'}
+                className={inputClass}
+              >
+                {organisasiList.map((org) => (
+                  <option key={org} value={org}>
+                    {org}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="pt-2 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPesertaModalOpen(false)}
+                className="px-4 py-2 rounded-lg border border-[#4E2231] text-[#DFC7CF] hover:bg-[#2C101A] font-medium"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white font-semibold"
+              >
+                Daftarkan Peserta
+              </button>
+            </div>
+          </form>
+        </Modal>
+      </div>
+    );
+  }
+
+  if (activeSubmenu === 'cek-in-qr') {
+    return (
+      <CheckInQrPanel
+        namaGugusDepan={data.pengaturanAgenda.namaGugusDepan}
+        initialResult={initialCheckInResult}
+        onCheckInByCode={onCheckInByCode}
+        onUndoCheckIn={onUndoCheckIn}
+        onNotify={onNotify}
+      />
+    );
+  }
+
+  if (activeSubmenu === 'pengaturan') {
+    const settings = data.pengaturanAgenda;
+    const isLightMode = settings.themeMode === 'light';
+
+    return (
+      <div className="max-w-3xl space-y-6">
+        {/* Pilihan Geser Mode Tampilan Gelap / Terang */}
+        <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h2 className="font-semibold text-white">Mode Tampilan Aplikasi</h2>
+              <p className="text-xs text-[#B894A1]">
+                Geser tombol untuk beralih antara tampilan Mode Gelap dan Mode Terang.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0 self-start sm:self-center">
+              <button
+                type="button"
+                onClick={() => onUpdatePengaturan({ themeMode: 'dark' })}
+                className={`inline-flex items-center gap-1.5 text-xs font-semibold transition-colors ${
+                  !isLightMode ? 'text-white' : 'text-[#9C7683] hover:text-white'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5" />
+                <span>Gelap</span>
+              </button>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isLightMode}
+                aria-label="Geser untuk memilih mode tampilan gelap atau terang"
+                onClick={() =>
+                  onUpdatePengaturan({ themeMode: isLightMode ? 'dark' : 'light' })
+                }
+                className={`relative inline-flex h-8 w-16 shrink-0 cursor-pointer items-center rounded-full border p-1 transition-colors duration-200 focus:outline-none ${
+                  isLightMode
+                    ? 'bg-gradient-to-r from-[#800020] to-[#4C0519] border-[#9B1234]'
+                    : 'bg-[#14050A] border-[#4E2231]'
+                }`}
+              >
+                <span
+                  className={`flex h-6 w-6 items-center justify-center rounded-full bg-white text-[#800020] shadow-md transition-transform duration-200 ${
+                    isLightMode ? 'translate-x-8' : 'translate-x-0'
+                  }`}
+                >
+                  {isLightMode ? (
+                    <Sun className="w-3.5 h-3.5" />
+                  ) : (
+                    <Moon className="w-3.5 h-3.5" />
+                  )}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onUpdatePengaturan({ themeMode: 'light' })}
+                className={`inline-flex items-center gap-1.5 text-xs font-semibold transition-colors ${
+                  isLightMode ? 'text-white' : 'text-[#9C7683] hover:text-white'
+                }`}
+              >
+                <Sun className="w-3.5 h-3.5" />
+                <span>Terang</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 space-y-5">
+          <div>
+            <h2 className="font-semibold text-white">Identitas Gugus Depan & Modul Agenda</h2>
+            <p className="text-xs text-[#B894A1] mt-0.5">
+              Seluruh perubahan disimpan otomatis ke penyimpanan lokal peramban.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div>
+              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                Nama Gugus Depan
+              </label>
+              <input
+                type="text"
+                value={settings.namaGugusDepan}
+                onChange={(e) => onUpdatePengaturan({ namaGugusDepan: e.target.value })}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                Template Kartu Peserta
+              </label>
+              <select
+                value={settings.templateKartu}
+                onChange={(e) =>
+                  onUpdatePengaturan({
+                    templateKartu: e.target.value as PengaturanAgenda['templateKartu'],
+                  })
+                }
+                className={inputClass}
+              >
+                <option value="Cokelat Klasik Pramuka">Cokelat Klasik Pramuka</option>
+                <option value="Krem Eksekutif">Krem Eksekutif</option>
+                <option value="Putih Minimalis">Putih Minimalis</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                Nama Admin / Pembina
+              </label>
+              <input
+                type="text"
+                value={settings.namaAdmin}
+                onChange={(e) => onUpdatePengaturan({ namaAdmin: e.target.value })}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Jabatan Admin</label>
+              <input
+                type="text"
+                value={settings.jabatanAdmin}
+                onChange={(e) => onUpdatePengaturan({ jabatanAdmin: e.target.value })}
+                className={inputClass}
+              />
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-[#331520] space-y-3">
+            <label className="flex items-center justify-between gap-4 cursor-pointer">
+              <div>
+                <div className="text-sm font-medium text-[#FAF2F5]">
+                  Otomatisasi Kode QR Peserta
+                </div>
+                <div className="text-xs text-[#B894A1]">
+                  Buat kode QR & identitas peserta otomatis saat mendaftar
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.autoGenerateQR}
+                onChange={(e) => onUpdatePengaturan({ autoGenerateQR: e.target.checked })}
+                className="w-4 h-4 accent-[#800020]"
+              />
+            </label>
+
+            <label className="flex items-center justify-between gap-4 cursor-pointer">
+              <div>
+                <div className="text-sm font-medium text-[#FAF2F5]">Wajib Validasi NTA Aktif</div>
+                <div className="text-xs text-[#B894A1]">
+                  Mengharuskan input NTA saat pendaftaran peserta
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.wajibVerifikasiNTA}
+                onChange={(e) => onUpdatePengaturan({ wajibVerifikasiNTA: e.target.checked })}
+                className="w-4 h-4 accent-[#800020]"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-semibold text-white">
+                Sinkronisasi Google Apps Script (Opsional)
+              </h2>
+              <p className="text-xs text-[#B894A1] mt-0.5">
+                Tempel URL Web App Google Apps Script jika ingin menarik data langsung dari Google
+                Sheets ke Vercel.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowGasSnippet((v) => !v)}
+              className="text-xs font-medium text-rose-300 hover:underline"
+            >
+              {showGasSnippet ? 'Sembunyikan Kode GAS' : 'Lihat Kode Endpoint GAS'}
+            </button>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="url"
+              value={settings.gasWebAppUrl}
+              onChange={(e) => onUpdatePengaturan({ gasWebAppUrl: e.target.value })}
+              placeholder="https://script.google.com/macros/s/.../exec"
+              className="flex-1 px-3 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] text-[#FAF2F5] placeholder:text-[#9C7683] font-mono text-xs focus:outline-none focus:border-[#C81E4B]"
+            />
+            <button
+              type="button"
+              onClick={() => onSyncGas(settings.gasWebAppUrl)}
+              className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold whitespace-nowrap"
+            >
+              Tarik Data Sheets
+            </button>
+          </div>
+
+          {showGasSnippet && (
+            <div className="rounded-lg bg-[#12060A] border border-[#3D1A26] text-[#F8EEF1] p-4 space-y-2">
+              <div className="flex items-center justify-between text-xs text-[#B894A1]">
+                <span>Tambahkan ke Code.gs agar bisa diakses dari Vercel via fetch:</span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await copyJSONToClipboard(GAS_BRIDGE_SNIPPET);
+                    onNotify('Kode doGet GAS disalin.', 'success');
+                  }}
+                  className="inline-flex items-center gap-1 text-rose-300 hover:underline"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Salin</span>
+                </button>
+              </div>
+              <pre className="text-xs font-mono overflow-x-auto leading-relaxed">
+                {GAS_BRIDGE_SNIPPET}
+              </pre>
+            </div>
+          )}
+        </div>
+
+        <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="font-semibold text-white">Cadangan & Pemulihan Database</h2>
+            <p className="text-xs text-[#B894A1] mt-0.5">
+              Unduh seluruh data SIPRAMUKA sebagai JSON atau pulihkan dari file cadangan.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                downloadJSON('backup_sipramuka_lengkap', data);
+                onNotify('File cadangan JSON berhasil diunduh.', 'success');
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-xs font-semibold text-[#F8EEF1]"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Unduh Backup</span>
+            </button>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                  if (typeof reader.result === 'string') {
+                    onImportBackup(reader.result);
+                  }
+                };
+                reader.readAsText(file);
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-xs font-semibold text-[#F8EEF1]"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Pulihkan JSON</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onResetSeed}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-900/70 text-rose-400 hover:bg-rose-950/60 text-xs font-semibold"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset Data Awal</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const openCreateAcara = () => {
+    setEditingAcara(null);
+    setAcaraModalOpen(true);
+  };
+
+  const openEditAcara = (ev: Agenda) => {
+    setEditingAcara(ev);
+    setAcaraModalOpen(true);
+  };
+
+  const openUndanganModal = (defaultAgendaName?: string) => {
+    setUndanganAgendaName(defaultAgendaName || data.agenda[0]?.nama || '');
+    setUndanganCatatan('');
+    setRecipientSearch('');
+    setSelectedRecipients([]);
+    setUndanganModalOpen(true);
+  };
+
+  const toggleRecipient = (key: string) => {
+    setSelectedRecipients((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
+    );
+  };
+
+  const selectedRecipientObjects = allRecipients.filter((r) => selectedRecipients.includes(r.key));
+
+  return (
+    <div className="space-y-5">
+      <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="font-semibold text-white">Daftar Agenda Kegiatan Pramuka</h2>
+          <p className="text-xs text-[#B894A1] mt-0.5 tabular-nums">
+            {data.agenda.length} kegiatan terjadwal
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => openUndanganModal()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-rose-200 text-xs sm:text-sm font-semibold whitespace-nowrap"
+          >
+            <Send className="w-4 h-4" />
+            <span>Buat Undangan</span>
+          </button>
+          <button
+            type="button"
+            onClick={openCreateAcara}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs sm:text-sm font-semibold whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Buat Agenda</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {data.agenda.map((ev) => {
+          const pct = ev.kuota > 0 ? Math.min(100, Math.round((ev.terdaftar / ev.kuota) * 100)) : 0;
+          return (
+            <div key={ev.id} className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-amber-400">{ev.status}</div>
+                  <h3 className="font-semibold text-white mt-1">{ev.nama}</h3>
+                  <div className="mt-1.5 space-y-1 text-xs text-[#B894A1]">
+                    <p className="flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                      <span>
+                        {ev.tanggal}
+                        {ev.waktu ? ` · ${ev.waktu}` : ''}
+                      </span>
+                    </p>
+                    <p className="text-[#DFC7CF]">{ev.lokasi}</p>
+                    {ev.catatan && (
+                      <p className="text-[11px] text-[#9C7683] italic pt-0.5">{ev.catatan}</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs text-[#B894A1] tabular-nums">
+                  <span>Kapasitas Terisi</span>
+                  <span className="font-mono font-semibold text-white">
+                    {ev.terdaftar} / {ev.kuota} ({pct}%)
+                  </span>
+                </div>
+                <div className="w-full h-2 bg-[#331520] rounded-sm overflow-hidden">
+                  <div
+                    style={{ width: `${pct}%` }}
+                    className="h-full bg-gradient-to-r from-[#C81E4B] to-[#6B0F2B]"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-[#331520] flex items-center justify-between text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('agenda', 'peserta-kegiatan')}
+                  className="text-rose-300 hover:underline font-semibold"
+                >
+                  Lihat Peserta →
+                </button>
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openUndanganModal(ev.nama)}
+                    title="Buat Undangan WhatsApp"
+                    aria-label={`Buat undangan ${ev.nama}`}
+                    className="p-1.5 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#361320] text-emerald-400 transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditAcara(ev)}
+                    title="Edit Agenda"
+                    aria-label={`Edit ${ev.nama}`}
+                    className="p-1.5 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-[#DFC7CF] hover:text-white transition-colors"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteAgenda(ev.id)}
+                    title="Hapus Agenda"
+                    aria-label={`Hapus ${ev.nama}`}
+                    className="p-1.5 rounded-lg border border-rose-900/70 bg-[#16070C] hover:bg-rose-950/60 text-rose-400 transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Modal Buat / Edit Agenda */}
+      <Modal
+        isOpen={acaraModalOpen}
+        title={editingAcara ? 'Edit Agenda Kegiatan' : 'Buat Agenda Kegiatan'}
+        onClose={() => setAcaraModalOpen(false)}
+        maxWidthClass="max-w-xl"
+      >
+        {acaraModalOpen && (
+          <AgendaFormModalContent
+            key={editingAcara ? `edit-agenda-${editingAcara.id}` : 'create-agenda'}
+            editingAcara={editingAcara}
+            onCancel={() => setAcaraModalOpen(false)}
+            onSave={(payload) => {
+              if (editingAcara) {
+                onUpdateAgenda(editingAcara.id, payload);
+              } else {
+                onAddAgenda(payload);
+              }
+              setAcaraModalOpen(false);
+            }}
+          />
+        )}
+      </Modal>
+
+      {/* Modal Buat Undangan WhatsApp */}
+      <Modal
+        isOpen={undanganModalOpen}
+        title="Buat Undangan Kegiatan via WhatsApp"
+        onClose={() => setUndanganModalOpen(false)}
+        maxWidthClass="max-w-2xl"
+      >
+        <div className="space-y-4 text-sm">
+          <div>
+            <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Nama Agenda</label>
+            <select
+              value={undanganAgendaName}
+              onChange={(e) => setUndanganAgendaName(e.target.value)}
+              className={inputClass}
+            >
+              {data.agenda.map((ev) => (
+                <option key={ev.id} value={ev.nama}>
+                  {ev.nama} ({ev.tanggal})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Catatan Undangan</label>
+            <textarea
+              rows={2}
+              value={undanganCatatan}
+              onChange={(e) => setUndanganCatatan(e.target.value)}
+              placeholder="Contoh: Harap memakai Seragam Pramuka Lengkap dan hadir 15 menit lebih awal."
+              className={`${inputClass} resize-y`}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-medium text-[#E5CDD5]">
+                Penerima (Anggota & Pengurus terhubung ke No. WhatsApp)
+              </label>
+              <div className="flex items-center gap-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedRecipients(
+                      allRecipients.filter((r) => Boolean(r.noTelepon)).map((r) => r.key)
+                    )
+                  }
+                  className="text-rose-300 hover:underline font-medium"
+                >
+                  Pilih Semua (Ada WA)
+                </button>
+                <span className="text-[#5E3A47]">·</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedRecipients([])}
+                  className="text-[#B894A1] hover:text-white"
+                >
+                  Kosongkan
+                </button>
+              </div>
+            </div>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[#B894A1] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={recipientSearch}
+                onChange={(e) => setRecipientSearch(e.target.value)}
+                placeholder="Cari nama pengurus / anggota atau nomor WhatsApp..."
+                className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[#4E2231] bg-[#14050A] text-[#FAF2F5] placeholder:text-[#9C7683] text-xs focus:outline-none focus:border-[#C81E4B]"
+              />
+            </div>
+
+            <div className="max-h-52 overflow-y-auto rounded-xl border border-[#3D1A26] bg-[#14050A] divide-y divide-[#2B1019]">
+              {filteredRecipients.map((r) => {
+                const checked = selectedRecipients.includes(r.key);
+                const hasWa = Boolean(normalizeWhatsAppNumber(r.noTelepon));
+                return (
+                  <label
+                    key={r.key}
+                    className={`px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#230B14] transition-colors ${
+                      checked ? 'bg-[#2C101A]/75' : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleRecipient(r.key)}
+                        className="w-4 h-4 accent-[#800020] shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-white text-xs truncate">{r.nama}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#361320] text-rose-200 shrink-0">
+                            {r.kategori}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#9C7683] truncate">{r.peran}</div>
+                      </div>
+                    </div>
+                    <span
+                      className={`text-xs font-mono tabular-nums shrink-0 ${
+                        hasWa ? 'text-emerald-400' : 'text-[#7A5662]'
+                      }`}
+                    >
+                      {r.noTelepon || 'Belum ada WA'}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#3D1A26] bg-[#14050A] p-3.5 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-rose-200">Pratinjau Pesan Undangan</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  await copyJSONToClipboard(buildUndanganMessage());
+                  onNotify('Teks undangan berhasil disalin.', 'success');
+                }}
+                className="inline-flex items-center gap-1 text-xs text-rose-300 hover:underline"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Salin Pesan</span>
+              </button>
+            </div>
+            <pre className="text-xs text-[#DFC7CF] whitespace-pre-wrap font-sans leading-relaxed">
+              {buildUndanganMessage()}
+            </pre>
+          </div>
+
+          {selectedRecipientObjects.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-emerald-400">
+                Tautan Kirim WhatsApp ({selectedRecipientObjects.length} penerima ditandai):
+              </div>
+              <div className="max-h-40 overflow-y-auto flex flex-wrap gap-2">
+                {selectedRecipientObjects.map((rec) => {
+                  const waDigits = normalizeWhatsAppNumber(rec.noTelepon);
+                  if (!waDigits) {
+                    return (
+                      <span
+                        key={rec.key}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#3D1A26] bg-[#16070C] text-xs text-[#8E6774]"
+                      >
+                        {rec.nama} (No. WA kosong)
+                      </span>
+                    );
+                  }
+                  const waUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(
+                    buildUndanganMessage(rec.nama)
+                  )}`;
+                  return (
+                    <a
+                      key={rec.key}
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 text-white text-xs font-medium transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>Kirim ke {rec.nama}</span>
+                      <ExternalLink className="w-3 h-3 opacity-80" />
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="pt-2 flex justify-end">
+            <button
+              type="button"
+              onClick={() => setUndanganModalOpen(false)}
+              className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold"
+            >
+              Selesai
+            </button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+};

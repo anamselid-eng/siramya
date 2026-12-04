@@ -1,0 +1,6 @@
+{
+  "name": "SIPRAMUKA",
+  "description": "Sistem Informasi Manajemen Organisasi Gerakan Pramuka untuk pengelolaan pengurus, satuan ambalan, anggota, karier SKU/TKK, inventaris sanggar, dan agenda kegiatan.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

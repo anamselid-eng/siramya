@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SIPRAMUKA - Dashboard Organisasi Pramuka</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        pramuka: {
+                            50: '#fdf8f3',
+                            100: '#f9eedf',
+                            200: '#f2d9ba',
+                            300: '#e8bd8d',
+                            400: '#dd9b5e',
+                            500: '#d47f3d',
+                            600: '#c66632',
+                            700: '#a54f2b',
+                            800: '#6b381e',
+                            900: '#4a2513',
+                            950: '#2b1409',
+                        },
+                        krem: {
+                            50: '#fcfbf9',
+                            100: '#f7f3eb',
+                            200: '#ede4d3',
+                            300: '#dfd0b4',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f7f3eb; }
+        ::-webkit-scrollbar-thumb { background: #c69c72; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #6b381e; }
+        .sidebar-transition { transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        @keyframes pulse-scan {
+            0%, 100% { top: 10%; opacity: 0.8; }
+            50% { top: 85%; opacity: 1; }
+        }
+        .scan-line { animation: pulse-scan 2.2s infinite ease-in-out; }
+    </style>
+</head>
+<body class="bg-krem-50 text-stone-800 font-sans antialiased selection:bg-pramuka-800 selection:text-white">
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="fixed inset-0 z-50 bg-pramuka-950/70 backdrop-blur-sm flex flex-col items-center justify-center text-white">
+        <div class="w-12 h-12 border-4 border-amber-400 border-t-transparent rounded-full animate-spin mb-3"></div>
+        <p id="loading-text" class="text-sm font-semibold tracking-wide">Menghubungkan ke Google Sheets...</p>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Mobile Backdrop -->
+    <div id="mobile-backdrop" onclick="toggleSidebar()" class="fixed inset-0 bg-stone-900/50 backdrop-blur-sm z-30 hidden lg:hidden"></div>
+
+    <div class="flex h-screen overflow-hidden">
+        
+        <!-- SIDEBAR NAVIGATION -->
+        <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-72 bg-pramuka-900 text-krem-100 flex flex-col sidebar-transition -translate-x-full lg:translate-x-0 shadow-2xl lg:shadow-none">
+            
+            <!-- Brand Header -->
+            <div class="p-5 border-b border-pramuka-800/80 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-pramuka-600 flex items-center justify-center shadow-lg shrink-0">
+                        <svg class="w-6 h-6 text-pramuka-950" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M12 2C10.5 4.5 9.5 7 10 9.5C7.5 8.5 5 9 3.5 10.5C5.5 11.5 8 11.5 10 11C8.5 13 7.5 15.5 8.5 18C9.5 16 11 14.5 12 13.5C13 14.5 14.5 16 15.5 18C16.5 15.5 15.5 13 14 11C16 11.5 18.5 11.5 20.5 10.5C19 9 16.5 8.5 14 9.5C14.5 7 13.5 4.5 12 2ZM12 15C10.34 15 9 16.34 9 18C9 19.66 10.34 21 12 21C13.66 21 15 19.66 15 18C15 16.34 13.66 15 12 15Z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="font-bold text-lg tracking-tight text-white leading-none">SIPRAMUKA</h1>
+                        <p class="text-xs text-pramuka-300 mt-1 font-medium">Google Apps Script DB</p>
+                    </div>
+                </div>
+                <button onclick="toggleSidebar()" class="lg:hidden p-2 rounded-lg text-pramuka-300 hover:bg-pramuka-800 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Navigation Menu -->
+            <nav id="sidebar-nav" class="flex-1 overflow-y-auto px-3 py-4 space-y-1.5 text-sm"></nav>
+
+            <!-- Sidebar Footer -->
+            <div class="p-4 border-t border-pramuka-800/80 bg-pramuka-950/40 space-y-2">
+                <a id="sheet-link" href="#" target="_blank" class="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-xl bg-pramuka-800 hover:bg-pramuka-700 text-amber-300 text-xs font-semibold transition-colors">
+                    <i data-lucide="table" class="w-4 h-4"></i>
+                    <span>Buka Google Spreadsheet</span>
+                </a>
+                <div class="flex items-center gap-3 pt-1">
+                    <img src="https://placehold.co/80x80/d47f3d/ffffff?text=KA" alt="Admin" class="w-8 h-8 rounded-full object-cover ring-2 ring-amber-500/50">
+                    <div class="flex-1 min-w-0">
+                        <p class="text-xs font-semibold text-white truncate">Kak Budi Santoso, S.Pd</p>
+                        <p class="text-[11px] text-pramuka-300 truncate">Pembina Gudep 01.045</p>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- MAIN CONTENT AREA -->
+        <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
+            
+            <!-- Top Header Bar -->
+            <header class="bg-white/90 backdrop-blur-md border-b border-krem-200 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4 z-20">
+                <div class="flex items-center gap-3">
+                    <button onclick="toggleSidebar()" class="lg:hidden p-2 rounded-xl bg-krem-100 text-pramuka-800 hover:bg-krem-200">
+                        <i data-lucide="menu" class="w-5 h-5"></i>
+                    </button>
+                    <div>
+                        <div class="flex items-center gap-2 text-xs font-medium text-stone-500">
+                            <span id="breadcrumb-parent">A. Dashboard</span>
+                            <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                            <span id="breadcrumb-child" class="text-pramuka-700 font-semibold">Ringkasan</span>
+                        </div>
+                        <h2 id="page-title" class="text-lg sm:text-xl font-bold text-stone-900 tracking-tight mt-0.5">Dashboard Utama Pramuka</h2>
+                    </div>
+                </div>
+
+                <!-- Right Header Actions -->
+                <div class="flex items-center gap-2 sm:gap-3">
+                    <button onclick="syncFromGoogleSheets()" class="p-2 rounded-xl bg-krem-100 hover:bg-krem-200 text-pramuka-800 transition-colors" title="Sinkronkan Data Sheets">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="navigateTo('agenda', 'cek-in-qr')" class="flex items-center gap-2 px-3 py-2 rounded-xl bg-pramuka-800 hover:bg-pramuka-900 text-white text-xs sm:text-sm font-medium shadow-sm">
+                        <i data-lucide="qr-code" class="w-4 h-4 text-amber-300"></i>
+                        <span class="hidden sm:inline">Scan QR</span>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Scrollable Page Content -->
+            <main id="main-content" class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-6"></main>
+        </div>
+    </div>
+
+    <!-- MODAL OVERLAY -->
+    <div id="app-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-stone-900/60 backdrop-blur-sm">
+        <div class="bg-white rounded-2xl shadow-2xl border border-krem-200 w-full max-w-lg overflow-hidden">
+            <div class="px-6 py-4 bg-pramuka-900 text-white flex items-center justify-between">
+                <h3 id="modal-title" class="font-bold text-base">Form Data</h3>
+                <button onclick="closeModal()" class="p-1 rounded-lg text-pramuka-200 hover:bg-pramuka-800 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div id="modal-body" class="p-6 space-y-4 max-h-[75vh] overflow-y-auto"></div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. STRUKTUR MENU SESUAI PERMINTAAN
+        // ==========================================
+        const MENU_STRUCTURE = [
+            {
+                id: 'dashboard', code: 'A', label: 'Dashboard', icon: 'layout-dashboard',
+                submenus: [
+                    { id: 'ringkasan', label: 'Ringkasan Utama' },
+                    { id: 'pengurus', label: 'Pengurus' },
+                    { id: 'ambalan', label: 'Ambalan' },
+                    { id: 'saka-sako', label: 'Saka / Sako' },
+                    { id: 'presentase-papi', label: 'Presentase Pa / Pi' }
+                ]
+            },
+            {
+                id: 'kepengurusan', code: 'B', label: 'Kepengurusan', icon: 'award',
+                submenus: [
+                    { id: 'kelola-pengurus', label: 'Kelola Pengurus' },
+                    { id: 'kelola-organisasi', label: 'Kelola Organisasi' },
+                    { id: 'ekspor-pengurus', label: 'Ekspor Data Pengurus', isSubChild: true },
+                    { id: 'ekspor-organisasi', label: 'Ekspor Data Organisasi', isSubChild: true }
+                ]
+            },
+            {
+                id: 'keanggotaan', code: 'C', label: 'Keanggotaan', icon: 'users',
+                submenus: [
+                    { id: 'kelola-anggota', label: 'Kelola Anggota' },
+                    { id: 'ekspor-anggota', label: 'Ekspor Data Anggota' }
+                ]
+            },
+            {
+                id: 'karier', code: 'D', label: 'Karier', icon: 'medal',
+                submenus: [
+                    { id: 'kelola-partisipan', label: 'Kelola Partisipan' }
+                ]
+            },
+            {
+                id: 'inventaris', code: 'E', label: 'Inventaris', icon: 'tent',
+                submenus: [
+                    { id: 'kelola-inventaris', label: 'Kelola Inventaris' },
+                    { id: 'kelola-kategori', label: 'Kelola Kategori' },
+                    { id: 'tinjau-aset', label: 'Tinjau Aset' },
+                    { id: 'inspeksi-rutin', label: 'Inspeksi Rutin' }
+                ]
+            },
+            {
+                id: 'agenda', code: 'F', label: 'Agenda', icon: 'calendar-days',
+                submenus: [
+                    { id: 'daftar-acara', label: 'Daftar Acara' },
+                    { id: 'peserta-kegiatan', label: 'Peserta Kegiatan' },
+                    { id: 'kartu-peserta', label: 'Kartu Peserta' },
+                    { id: 'cek-in-qr', label: 'Cek In QR' },
+                    { id: 'pengaturan', label: 'Pengaturan' }
+                ]
+            }
+        ];
+
+        // State Aplikasi
+        let appState = {
+            activeMenu: 'dashboard',
+            activeSubmenu: 'ringkasan',
+            expandedMenus: { dashboard: true, kepengurusan: true, keanggotaan: false, karier: false, inventaris: false, agenda: false },
+            spreadsheetUrl: '#',
+            pengurus: [],
+            organisasi: [],
+            anggota: [],
+            partisipanKarier: [],
+            inventaris: [],
+            agenda: [],
+            pesertaAgenda: [],
+            kategoriInventaris: [
+                { nama: 'Perkemahan', deskripsi: 'Tenda regu, tenda dome, pasak, flysheet, matras', penanggungJawab: 'Seksi Sarpras Pa' },
+                { nama: 'Pioneering', deskripsi: 'Tongkat bambu, tali rami, tambang manila, katrol', penanggungJawab: 'Bidang Teknik Kepramukaan' },
+                { nama: 'Navigasi & Peta', deskripsi: 'Kompas bidik, protaktor, peta topografi, GPS', penanggungJawab: 'Bidang Kegiatan' },
+                { nama: 'Komunikasi', deskripsi: 'Handy Talky, peluit morse, bendera semaphore', penanggungJawab: 'Seksi Kominfo' }
+            ],
+            pengaturanAgenda: { autoGenerateQR: true, wajibVerifikasiNTA: true, templateKartu: 'Cokelat Klasik Pramuka' }
+        };
+
+        // ==========================================
+        // 2. GOOGLE APPS SCRIPT BRIDGE (google.script.run)
+        // ==========================================
+        function setLoading(show, text = 'Memproses data...') {
+            const el = document.getElementById('loading-overlay');
+            document.getElementById('loading-text').textContent = text;
+            if (show) el.classList.remove('hidden');
+            else el.classList.add('hidden');
+        }
+
+        function applyServerData(res) {
+            if (!res) return;
+            appState.spreadsheetUrl = res.spreadsheetUrl || '#';
+            appState.pengurus = res.pengurus || [];
+            appState.organisasi = res.organisasi || [];
+            appState.anggota = res.anggota || [];
+            appState.partisipanKarier = res.partisipanKarier || [];
+            appState.inventaris = res.inventaris || [];
+            appState.agenda = res.agenda || [];
+            appState.pesertaAgenda = res.pesertaAgenda || [];
+            document.getElementById('sheet-link').href = appState.spreadsheetUrl;
+        }
+
+        function syncFromGoogleSheets() {
+            setLoading(true, 'Menyinkronkan dengan Google Sheets...');
+            if (typeof google !== 'undefined' && google.script && google.script.run) {
+                google.script.run
+                    .withSuccessHandler(res => {
+                        applyServerData(res);
+                        setLoading(false);
+                        renderSidebar();
+                        renderPageContent();
+                        showToast('Data tersinkronisasi dengan Google Sheets', 'success');
+                    })
+                    .withFailureHandler(err => {
+                        setLoading(false);
+                        showToast('Gagal memuat data: ' + err.message, 'error');
+                    })
+                    .getAllAppData();
+            } else {
+                // Fallback jika dibuka langsung di luar GAS
+                setLoading(false);
+                renderSidebar();
+                renderPageContent();
+            }
+        }
+
+        function gasAddRecord(sheetName, recordObj, successMsg) {
+            setLoading(true, 'Menyimpan ke Google Sheets...');
+            google.script.run
+                .withSuccessHandler(res => {
+                    applyServerData(res);
+                    setLoading(false);
+                    closeModal();
+                    renderPageContent();
+                    showToast(successMsg, 'success');
+                })
+                .withFailureHandler(err => {
+                    setLoading(false);
+                    showToast('Gagal menyimpan: ' + err.message, 'error');
+                })
+                .addRecord(sheetName, recordObj);
+        }
+
+        function gasDeleteRecord(sheetName, id) {
+            setLoading(true, 'Menghapus data dari Sheets...');
+            google.script.run
+                .withSuccessHandler(res => {
+                    applyServerData(res);
+                    setLoading(false);
+                    renderPageContent();
+                    showToast('Data berhasil dihapus dari Google Sheets.', 'info');
+                })
+                .withFailureHandler(err => {
+                    setLoading(false);
+                    showToast('Gagal menghapus: ' + err.message, 'error');
+                })
+                .deleteRecordById(sheetName, id);
+        }
+
+        function gasUpdateRecord(sheetName, id, updatesObj, successMsg) {
+            setLoading(true, 'Memperbarui Google Sheets...');
+            google.script.run
+                .withSuccessHandler(res => {
+                    applyServerData(res);
+                    setLoading(false);
+                    renderPageContent();
+                    showToast(successMsg, 'success');
+                })
+                .withFailureHandler(err => {
+                    setLoading(false);
+                    showToast('Gagal memperbarui: ' + err.message, 'error');
+                })
+                .updateRecordById(sheetName, id, updatesObj);
+        }
+
+        // ==========================================
+        // 3. SIDEBAR & ROUTING
+        // ==========================================
+        function renderSidebar() {
+            const navContainer = document.getElementById('sidebar-nav');
+            navContainer.innerHTML = MENU_STRUCTURE.map(menu => {
+                const isExpanded = appState.expandedMenus[menu.id];
+                const isMenuActive = appState.activeMenu === menu.id;
+                return `
+                    <div class="space-y-1">
+                        <button onclick="toggleMenuSection('${menu.id}')" 
+                            class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl font-medium transition-all ${isMenuActive ? 'bg-pramuka-800 text-white shadow-sm' : 'text-krem-200 hover:bg-pramuka-800/50 hover:text-white'}">
+                            <div class="flex items-center gap-3">
+                                <span class="w-6 h-6 rounded-lg text-xs font-bold flex items-center justify-center ${isMenuActive ? 'bg-amber-400 text-pramuka-950' : 'bg-pramuka-800 text-amber-300'}">${menu.code}</span>
+                                <i data-lucide="${menu.icon}" class="w-4 h-4 opacity-85"></i>
+                                <span>${menu.label}</span>
+                            </div>
+                            <i data-lucide="chevron-down" class="w-4 h-4 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}"></i>
+                        </button>
+                        <div class="${isExpanded ? 'block' : 'hidden'} pl-4 pr-1 py-1 space-y-1">
+                            ${menu.submenus.map(sub => {
+                                const isSubActive = isMenuActive && appState.activeSubmenu === sub.id;
+                                return `
+                                    <button onclick="navigateTo('${menu.id}', '${sub.id}')"
+                                        class="w-full flex items-center gap-2.5 ${sub.isSubChild ? 'pl-8 text-xs' : 'pl-6 text-[13px]'} py-2 rounded-lg transition-all text-left ${
+                                            isSubActive ? 'bg-amber-400/15 text-amber-300 font-semibold border-l-2 border-amber-400' : 'text-pramuka-200 hover:text-white hover:bg-pramuka-800/40'
+                                        }">
+                                        <i data-lucide="${sub.isSubChild ? 'corner-down-right' : 'circle'}" class="${sub.isSubChild ? 'w-3 h-3' : 'w-2 h-2'} shrink-0"></i>
+                                        <span class="truncate">${sub.label}</span>
+                                    </button>
+                                `;
+                            }).join('')}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        function toggleMenuSection(menuId) {
+            appState.expandedMenus[menuId] = !appState.expandedMenus[menuId];
+            renderSidebar();
+        }
+
+        function navigateTo(menuId, submenuId) {
+            appState.activeMenu = menuId;
+            appState.activeSubmenu = submenuId;
+            appState.expandedMenus[menuId] = true;
+
+            const menuObj = MENU_STRUCTURE.find(m => m.id === menuId);
+            const subObj = menuObj.submenus.find(s => s.id === submenuId);
+
+            document.getElementById('breadcrumb-parent').textContent = `${menuObj.code}. ${menuObj.label}`;
+            document.getElementById('breadcrumb-child').textContent = subObj.label;
+            document.getElementById('page-title').textContent = subObj.label;
+
+            if (window.innerWidth < 1024) {
+                document.getElementById('sidebar').classList.add('-translate-x-full');
+                document.getElementById('mobile-backdrop').classList.add('hidden');
+            }
+            renderSidebar();
+            renderPageContent();
+        }
+
+        function toggleSidebar() {
+            document.getElementById('sidebar').classList.toggle('-translate-x-full');
+            document.getElementById('mobile-backdrop').classList.toggle('hidden');
+        }
+
+        // ==========================================
+        // 4. RENDER HALAMAN
+        // ==========================================
+        function renderPageContent() {
+            const container = document.getElementById('main-content');
+            const key = `${appState.activeMenu}:${appState.activeSubmenu}`;
+
+            const totalPa = appState.anggota.filter(a => a.gender === 'Pa').length;
+            const totalPi = appState.anggota.filter(a => a.gender === 'Pi').length;
+            const totalSemua = totalPa + totalPi || 1;
+            const persenPa = Math.round((totalPa / totalSemua) * 100);
+            const persenPi = 100 - persenPa;
+
+            switch (key) {
+                case 'dashboard:ringkasan':
+                case 'dashboard:pengurus':
+                case 'dashboard:ambalan':
+                case 'dashboard:saka-sako':
+                case 'dashboard:presentase-papi':
+                    container.innerHTML = renderDashboardView(key, totalPa, totalPi, persenPa, persenPi);
+                    break;
+                case 'kepengurusan:kelola-pengurus':
+                    container.innerHTML = renderKelolaPengurusView();
+                    break;
+                case 'kepengurusan:kelola-organisasi':
+                    container.innerHTML = renderKelolaOrganisasiView();
+                    break;
+                case 'kepengurusan:ekspor-pengurus':
+                    container.innerHTML = renderEksporDataView('Pengurus', appState.pengurus);
+                    break;
+                case 'kepengurusan:ekspor-organisasi':
+                    container.innerHTML = renderEksporDataView('Organisasi', appState.organisasi);
+                    break;
+                case 'keanggotaan:kelola-anggota':
+                    container.innerHTML = renderKelolaAnggotaView();
+                    break;
+                case 'keanggotaan:ekspor-anggota':
+                    container.innerHTML = renderEksporDataView('Anggota', appState.anggota);
+                    break;
+                case 'karier:kelola-partisipan':
+                    container.innerHTML = renderKelolaPartisipanView();
+                    break;
+                case 'inventaris:kelola-inventaris':
+                    container.innerHTML = renderKelolaInventarisView();
+                    break;
+                case 'inventaris:kelola-kategori':
+                    container.innerHTML = renderKelolaKategoriView();
+                    break;
+                case 'inventaris:tinjau-aset':
+                    container.innerHTML = renderTinjauAsetView();
+                    break;
+                case 'inventaris:inspeksi-rutin':
+                    container.innerHTML = renderInspeksiRutinView();
+                    break;
+                case 'agenda:daftar-acara':
+                    container.innerHTML = renderDaftarAcaraView();
+                    break;
+                case 'agenda:peserta-kegiatan':
+                    container.innerHTML = renderPesertaKegiatanView();
+                    break;
+                case 'agenda:kartu-peserta':
+                    container.innerHTML = renderKartuPesertaView();
+                    break;
+                case 'agenda:cek-in-qr':
+                    container.innerHTML = renderCekInQRView();
+                    break;
+                case 'agenda:pengaturan':
+                    container.innerHTML = renderPengaturanAgendaView();
+                    break;
+            }
+            lucide.createIcons();
+        }
+
+        function renderDashboardView(activeTab, totalPa, totalPi, persenPa, persenPi) {
+            const jmlAmbalan = appState.organisasi.filter(o => String(o.jenis).includes('Ambalan')).length;
+            const jmlSakaSako = appState.organisasi.filter(o => !String(o.jenis).includes('Ambalan')).length;
+
+            return `
+                <div class="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-krem-200 shadow-sm">
+                    ${[
+                        { id: 'ringkasan', label: 'Semua Ringkasan', icon: 'layout-grid' },
+                        { id: 'pengurus', label: 'Pengurus', icon: 'award' },
+                        { id: 'ambalan', label: 'Ambalan', icon: 'flag' },
+                        { id: 'saka-sako', label: 'Saka / Sako', icon: 'compass' },
+                        { id: 'presentase-papi', label: 'Presentase Pa / Pi', icon: 'pie-chart' }
+                    ].map(tab => `
+                        <button onclick="navigateTo('dashboard', '${tab.id}')" 
+                            class="flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                                activeTab === 'dashboard:' + tab.id ? 'bg-pramuka-800 text-white shadow-sm' : 'text-stone-600 hover:bg-krem-100'
+                            }">
+                            <i data-lucide="${tab.icon}" class="w-4 h-4"></i>
+                            <span>${tab.label}</span>
+                        </button>
+                    `).join('')}
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-6">
+                    <div onclick="navigateTo('dashboard', 'pengurus')" class="cursor-pointer bg-white rounded-2xl p-5 border border-krem-200 shadow-sm hover:border-pramuka-500">
+                        <p class="text-xs font-semibold uppercase text-stone-400">Pengurus Aktif</p>
+                        <h3 class="text-3xl font-extrabold text-stone-900 mt-1">${appState.pengurus.length} <span class="text-sm font-normal text-stone-500">Orang</span></h3>
+                        <p class="text-xs text-emerald-600 font-semibold mt-3">Tersimpan di Sheet Pengurus</p>
+                    </div>
+                    <div onclick="navigateTo('dashboard', 'ambalan')" class="cursor-pointer bg-white rounded-2xl p-5 border border-krem-200 shadow-sm hover:border-pramuka-500">
+                        <p class="text-xs font-semibold uppercase text-stone-400">Unit Ambalan</p>
+                        <h3 class="text-3xl font-extrabold text-stone-900 mt-1">${jmlAmbalan} <span class="text-sm font-normal text-stone-500">Ambalan</span></h3>
+                        <p class="text-xs text-pramuka-700 font-semibold mt-3">Satuan Putra & Putri</p>
+                    </div>
+                    <div onclick="navigateTo('dashboard', 'saka-sako')" class="cursor-pointer bg-white rounded-2xl p-5 border border-krem-200 shadow-sm hover:border-pramuka-500">
+                        <p class="text-xs font-semibold uppercase text-stone-400">Saka / Sako</p>
+                        <h3 class="text-3xl font-extrabold text-stone-900 mt-1">${jmlSakaSako} <span class="text-sm font-normal text-stone-500">Satuan</span></h3>
+                        <p class="text-xs text-emerald-700 font-semibold mt-3">Satuan Karya & Komunitas</p>
+                    </div>
+                    <div onclick="navigateTo('dashboard', 'presentase-papi')" class="cursor-pointer bg-white rounded-2xl p-5 border border-krem-200 shadow-sm hover:border-pramuka-500">
+                        <p class="text-xs font-semibold uppercase text-stone-400">Presentase Pa / Pi</p>
+                        <h3 class="text-3xl font-extrabold text-stone-900 mt-1">${persenPa}% / ${persenPi}%</h3>
+                        <div class="w-full h-2 bg-amber-300 rounded-full overflow-hidden mt-3">
+                            <div style="width: ${persenPa}%" class="bg-pramuka-800 h-full"></div>
+                        </div>
+                        <p class="text-[11px] text-stone-500 mt-1">Pa: ${totalPa} • Pi: ${totalPi}</p>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-2xl border border-krem-200 p-6 shadow-sm space-y-4">
+                    <h3 class="font-bold text-stone-900 text-base">Data Satuan Organisasi (Ambalan, Saka & Sako)</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        ${appState.organisasi.map(org => `
+                            <div class="p-4 rounded-xl bg-krem-50 border border-krem-200 flex items-center justify-between">
+                                <div>
+                                    <span class="text-xs font-mono font-bold text-pramuka-700">${org.kode} • ${org.jenis}</span>
+                                    <h4 class="font-bold text-stone-900">${org.nama}</h4>
+                                    <p class="text-xs text-stone-500">Pembina: ${org.pembina}</p>
+                                </div>
+                                <span class="px-3 py-1 rounded-lg bg-pramuka-800 text-white text-xs font-bold">${org.jumlahAnggota} Anggota</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderKelolaPengurusView() {
+            return `
+                <div class="bg-white rounded-2xl border border-krem-200 shadow-sm overflow-hidden">
+                    <div class="p-5 border-b border-krem-200 flex flex-wrap items-center justify-between gap-3">
+                        <h3 class="font-bold text-stone-900">Kelola Pengurus & Pembina</h3>
+                        <div class="flex gap-2">
+                            <button onclick="navigateTo('kepengurusan', 'ekspor-pengurus')" class="px-3.5 py-2 rounded-xl border border-krem-300 text-xs font-semibold">Ekspor Data</button>
+                            <button onclick="openAddPengurusModal()" class="px-4 py-2 rounded-xl bg-pramuka-800 text-white text-xs font-semibold">+ Tambah Pengurus</button>
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-sm">
+                            <thead>
+                                <tr class="bg-krem-100 text-stone-600 text-xs uppercase border-b border-krem-200">
+                                    <th class="py-3 px-4">NTA</th><th class="py-3 px-4">Nama</th><th class="py-3 px-4">Jabatan</th><th class="py-3 px-4">Unit</th><th class="py-3 px-4">Pa/Pi</th><th class="py-3 px-4 text-right">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-krem-100">
+                                ${appState.pengurus.map(p => `
+                                    <tr>
+                                        <td class="py-3 px-4 font-mono text-xs">${p.nta}</td>
+                                        <td class="py-3 px-4 font-semibold">${p.nama}</td>
+                                        <td class="py-3 px-4">${p.jabatan}</td>
+                                        <td class="py-3 px-4">${p.unit}</td>
+                                        <td class="py-3 px-4"><span class="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-pramuka-900">${p.gender}</span></td>
+                                        <td class="py-3 px-4 text-right">
+                                            <button onclick="gasDeleteRecord('Pengurus', ${p.id})" class="text-red-600 hover:underline text-xs font-semibold">Hapus</button>
+                                        </td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderKelolaOrganisasiView() {
+            return `
+                <div class="bg-white rounded-2xl border border-krem-200 shadow-sm overflow-hidden">
+                    <div class="p-5 border-b border-krem-200 flex flex-wrap items-center justify-between gap-3">
+                        <h3 class="font-bold text-stone-900">Kelola Organisasi (Ambalan, Saka, Sako)</h3>
+                        <button onclick="openAddOrganisasiModal()" class="px-4 py-2 rounded-xl bg-pramuka-800 text-white text-xs font-semibold">+ Tambah Satuan</button>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 p-5">
+                        ${appState.organisasi.map(org => `
+                            <div class="p-4 rounded-xl border border-krem-200 bg-krem-50 space-y-2">
+                                <div class="flex justify-between">
+                                    <span class="px-2 py-0.5 rounded bg-pramuka-800 text-amber-300 font-mono text-xs">${org.kode}</span>
+                                    <span class="text-xs font-semibold text-stone-600">${org.jenis}</span>
+                                </div>
+                                <h4 class="font-bold text-stone-900">${org.nama}</h4>
+                                <p class="text-xs text-stone-500">Pangkalan: ${org.pangkalan} • Pembina: ${org.pembina}</p>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderEksporDataView(title, dataset) {
+            return `
+                <div class="max-w-2xl mx-auto bg-white rounded-2xl border border-krem-200 p-6 shadow-sm space-y-5">
+                    <h3 class="text-lg font-bold text-stone-900">Ekspor Data ${title}</h3>
+                    <p class="text-xs text-stone-500">Total ${dataset.length} baris data siap diunduh dari Google Sheets.</p>
+                    <div class="flex flex-wrap gap-3">
+                        <button onclick="downloadCSV('${title}', ${JSON.stringify(dataset).replace(/"/g, '&quot;')})" class="px-4 py-2.5 rounded-xl bg-pramuka-800 text-white text-xs font-semibold">
+                            Unduh CSV (Excel)
+                        </button>
+                        <button onclick="copyJSONToClipboard(${JSON.stringify(dataset).replace(/"/g, '&quot;')})" class="px-4 py-2.5 rounded-xl border border-krem-300 text-xs font-semibold">
+                            Salin JSON
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderKelolaAnggotaView() {
+            return `
+                <div class="bg-white rounded-2xl border border-krem-200 shadow-sm overflow-hidden">
+                    <div class="p-5 border-b border-krem-200 flex flex-wrap items-center justify-between gap-3">
+                        <h3 class="font-bold text-stone-900">Kelola Anggota Pramuka</h3>
+                        <button onclick="openAddAnggotaModal()" class="px-4 py-2 rounded-xl bg-pramuka-800 text-white text-xs font-semibold">+ Tambah Anggota</button>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-sm">
+                            <thead>
+                                <tr class="bg-krem-100 text-stone-600 text-xs uppercase border-b border-krem-200">
+                                    <th class="py-3 px-4">NTA</th><th class="py-3 px-4">Nama</th><th class="py-3 px-4">Pa/Pi</th><th class="py-3 px-4">Tingkatan</th><th class="py-3 px-4">Ambalan</th><th class="py-3 px-4 text-right">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-krem-100">
+                                ${appState.anggota.map(a => `
+                                    <tr>
+                                        <td class="py-3 px-4 font-mono text-xs">${a.nta}</td>
+                                        <td class="py-3 px-4 font-semibold">${a.nama}</td>
+                                        <td class="py-3 px-4">${a.gender}</td>
+                                        <td class="py-3 px-4"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-xs font-semibold">${a.tingkatan}</span></td>
+                                        <td class="py-3 px-4">${a.ambalan}</td>
+                                        <td class="py-3 px-4 text-right">
+                                            <button onclick="gasDeleteRecord('Anggota', ${a.id})" class="text-red-600 hover:underline text-xs font-semibold">Hapus</button>
+                                        </td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderKelolaPartisipanView() {
+            return `
+                <div class="space-y-4">
+                    <div class="bg-white rounded-2xl border border-krem-200 p-5 flex justify-between items-center">
+                        <h3 class="font-bold text-stone-900">Kelola Partisipan Karier & SKU/TKK</h3>
+                        <button onclick="openAddPartisipanModal()" class="px-4 py-2 rounded-xl bg-pramuka-800 text-white text-xs font-semibold">+ Daftarkan Partisipan</button>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        ${appState.partisipanKarier.map(p => `
+                            <div class="bg-white rounded-2xl border border-krem-200 p-5 space-y-3">
+                                <div class="flex justify-between">
+                                    <div>
+                                        <h4 class="font-bold text-stone-900">${p.nama}</h4>
+                                        <p class="text-xs text-pramuka-700 font-semibold">${p.program}</p>
+                                    </div>
+                                    <span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-semibold h-fit">${p.status}</span>
+                                </div>
+                                <div class="w-full h-2.5 bg-krem-100 rounded-full overflow-hidden">
+                                    <div style="width: ${p.progres}%" class="h-full bg-pramuka-800"></div>
+                                </div>
+                                <div class="flex justify-between items-center text-xs">
+                                    <span>Progres: <strong>${p.progres}%</strong></span>
+                                    <button onclick="gasUpdateRecord('Karier', ${p.id}, { progres: Math.min(100, Number(${p.progres}) + 10) }, 'Progres diperbarui!')" class="px-3 py-1 rounded-lg bg-krem-100 hover:bg-krem-200 font-semibold">+10% Progres</button>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderKelolaInventarisView() {
+            return `
+                <div class="bg-white rounded-2xl border border-krem-200 shadow-sm overflow-hidden">
+                    <div class="p-5 border-b border-krem-200 flex justify-between items-center">
+                        <h3 class="font-bold text-stone-900">Kelola Inventaris Sanggar</h3>
+                        <button onclick="openAddInventarisModal()" class="px-4 py-2 rounded-xl bg-pramuka-800 text-white text-xs font-semibold">+ Tambah Barang</button>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-sm">
+                            <thead>
+                                <tr class="bg-krem-100 text-stone-600 text-xs uppercase border-b border-krem-200">
+                                    <th class="py-3 px-4">Kode</th><th class="py-3 px-4">Nama Barang</th><th class="py-3 px-4">Kategori</th><th class="py-3 px-4">Jumlah</th><th class="py-3 px-4">Kondisi</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-krem-100">
+                                ${appState.inventaris.map(i => `
+                                    <tr>
+                                        <td class="py-3 px-4 font-mono text-xs font-bold">${i.kode}</td>
+                                        <td class="py-3 px-4 font-semibold">${i.nama}</td>
+                                        <td class="py-3 px-4 text-xs">${i.kategori}</td>
+                                        <td class="py-3 px-4 font-bold">${i.jumlah} Unit</td>
+                                        <td class="py-3 px-4"><span class="px-2 py-0.5 rounded-full text-xs font-semibold ${i.kondisi === 'Baik' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${i.kondisi}</span></td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderKelolaKategoriView() {
+            return `
+                <div class="bg-white rounded-2xl border border-krem-200 p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    ${appState.kategoriInventaris.map(k => `
+                        <div class="p-4 rounded-xl border border-krem-200 bg-krem-50">
+                            <h4 class="font-bold text-stone-900">${k.nama}</h4>
+                            <p class="text-xs text-stone-600 mt-1">${k.deskripsi}</p>
+                            <p class="text-[11px] text-pramuka-700 font-semibold mt-2">PJ: ${k.penanggungJawab}</p>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        function renderTinjauAsetView() {
+            return `
+                <div class="bg-white rounded-2xl border border-krem-200 p-6 space-y-3">
+                    <h3 class="font-bold text-stone-900">Tinjau Kelayakan Aset</h3>
+                    ${appState.inventaris.map(i => `
+                        <div class="p-3.5 rounded-xl bg-krem-50 border border-krem-200 flex justify-between items-center">
+                            <div>
+                                <p class="font-bold text-sm">${i.nama} (${i.kode})</p>
+                                <p class="text-xs text-stone-500">Lokasi: ${i.lokasi} • Terakhir Inspeksi: ${i.terakhirInspeksi}</p>
+                            </div>
+                            <span class="px-3 py-1 rounded-full text-xs font-bold ${i.kondisi === 'Baik' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${i.kondisi}</span>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        function renderInspeksiRutinView() {
+            const today = new Date().toISOString().split('T')[0];
+            return `
+                <div class="bg-white rounded-2xl border border-krem-200 p-6 space-y-3">
+                    <h3 class="font-bold text-stone-900">Inspeksi Rutin Berkala</h3>
+                    ${appState.inventaris.map(i => `
+                        <div class="p-4 rounded-xl border border-krem-200 flex flex-wrap justify-between items-center gap-3">
+                            <div>
+                                <p class="font-bold text-sm">${i.kode} - ${i.nama}</p>
+                                <p class="text-xs text-stone-500">Status: ${i.kondisi} • Cek terakhir: ${i.terakhirInspeksi}</p>
+                            </div>
+                            <div class="flex gap-2">
+                                <button onclick="gasUpdateRecord('Inventaris', ${i.id}, { kondisi: 'Baik', terakhirInspeksi: '${today}' }, 'Inspeksi tercatat: Baik')" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Tandai Baik</button>
+                                <button onclick="gasUpdateRecord('Inventaris', ${i.id}, { kondisi: 'Perlu Perbaikan', terakhirInspeksi: '${today}' }, 'Inspeksi tercatat: Perlu Perbaikan')" class="px-3 py-1.5 rounded-lg bg-amber-500 text-white text-xs font-semibold">Perlu Perbaikan</button>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        function renderDaftarAcaraView() {
+            return `
+                <div class="space-y-4">
+                    <div class="bg-white rounded-2xl border border-krem-200 p-5 flex justify-between items-center">
+                        <h3 class="font-bold text-stone-900">Daftar Agenda Kegiatan</h3>
+                        <button onclick="openAddAgendaModal()" class="px-4 py-2 rounded-xl bg-pramuka-800 text-white text-xs font-semibold">+ Buat Agenda</button>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        ${appState.agenda.map(ev => `
+                            <div class="bg-white rounded-2xl border border-krem-200 p-5 space-y-2">
+                                <span class="text-xs font-mono font-bold text-pramuka-700">${ev.kode} • ${ev.status}</span>
+                                <h4 class="font-bold text-stone-900">${ev.nama}</h4>
+                                <p class="text-xs text-stone-500">${ev.tanggal} • ${ev.lokasi}</p>
+                                <p class="text-xs font-semibold pt-2">Peserta: ${ev.terdaftar} / ${ev.kuota}</p>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderPesertaKegiatanView() {
+            return `
+                <div class="bg-white rounded-2xl border border-krem-200 overflow-hidden">
+                    <div class="p-5 border-b border-krem-200 flex justify-between items-center">
+                        <h3 class="font-bold text-stone-900">Peserta Kegiatan</h3>
+                        <button onclick="navigateTo('agenda', 'kartu-peserta')" class="px-4 py-2 rounded-xl bg-pramuka-800 text-white text-xs font-semibold">Kartu Peserta</button>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-sm">
+                            <thead>
+                                <tr class="bg-krem-100 text-stone-600 text-xs uppercase border-b border-krem-200">
+                                    <th class="py-3 px-4">Tiket</th><th class="py-3 px-4">Nama</th><th class="py-3 px-4">Sangga</th><th class="py-3 px-4">Status</th><th class="py-3 px-4">Waktu</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-krem-100">
+                                ${appState.pesertaAgenda.map(p => `
+                                    <tr>
+                                        <td class="py-3 px-4 font-mono text-xs font-bold">${p.kodeTiket}</td>
+                                        <td class="py-3 px-4 font-semibold">${p.nama}</td>
+                                        <td class="py-3 px-4 text-xs">${p.sangga}</td>
+                                        <td class="py-3 px-4">${p.checkin === true || p.checkin === 'TRUE' ? '<span class="text-emerald-700 font-bold text-xs">Hadir</span>' : '<span class="text-stone-400 text-xs">Belum</span>'}</td>
+                                        <td class="py-3 px-4 text-xs">${p.waktuCheckin}</td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderKartuPesertaView() {
+            return `
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    ${appState.pesertaAgenda.map(p => `
+                        <div class="rounded-2xl overflow-hidden border-2 border-pramuka-800 bg-white text-center shadow-sm">
+                            <div class="bg-pramuka-900 p-3 text-white">
+                                <p class="text-[10px] uppercase text-amber-300 font-bold">Gerakan Pramuka</p>
+                                <h4 class="font-bold text-xs">KARTU PESERTA</h4>
+                            </div>
+                            <div class="p-4 bg-krem-50 space-y-2">
+                                <h5 class="font-bold text-sm text-stone-900">${p.nama}</h5>
+                                <p class="text-[11px] text-stone-500">${p.sangga}</p>
+                                <div class="py-2 flex justify-center"><i data-lucide="qr-code" class="w-14 h-14 text-stone-900"></i></div>
+                                <p class="font-mono text-xs font-extrabold text-pramuka-800">${p.kodeTiket}</p>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        function renderCekInQRView() {
+            return `
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="bg-white rounded-2xl border border-krem-200 p-6 space-y-4">
+                        <h3 class="font-bold text-stone-900">Cek-In QR Peserta</h3>
+                        <div class="relative w-full h-52 rounded-2xl bg-stone-900 flex flex-col items-center justify-center text-white border-4 border-pramuka-800">
+                            <div class="w-36 h-36 border-2 border-amber-400 rounded-xl relative flex items-center justify-center">
+                                <i data-lucide="qr-code" class="w-16 h-16 text-white/30"></i>
+                                <div class="scan-line absolute left-2 right-2 h-0.5 bg-amber-400"></div>
+                            </div>
+                        </div>
+                        <div class="flex gap-2">
+                            <input type="text" id="qr-ticket-input" placeholder="Masukkan Kode Tiket (cth: PRK-8823)" class="flex-1 px-4 py-2 rounded-xl border border-krem-300 text-sm">
+                            <button onclick="processQRCheckin()" class="px-5 py-2 rounded-xl bg-pramuka-800 text-white text-sm font-semibold">Cek-In</button>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-krem-200 p-6 space-y-3">
+                        <h3 class="font-bold text-stone-900">Status Kehadiran</h3>
+                        ${appState.pesertaAgenda.map(p => `
+                            <div class="p-3 rounded-xl border border-krem-200 flex justify-between items-center">
+                                <div>
+                                    <p class="font-bold text-sm">${p.nama}</p>
+                                    <p class="text-xs text-stone-500">${p.kodeTiket} • ${p.sangga}</p>
+                                </div>
+                                ${p.checkin === true || p.checkin === 'TRUE'
+                                    ? `<span class="text-xs font-bold text-emerald-700">${p.waktuCheckin}</span>`
+                                    : `<button onclick="triggerGASCheckin('${p.kodeTiket}')" class="px-3 py-1 rounded-lg bg-pramuka-800 text-white text-xs font-semibold">Cek-In</button>`
+                                }
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderPengaturanAgendaView() {
+            return `
+                <div class="max-w-xl bg-white rounded-2xl border border-krem-200 p-6 space-y-4">
+                    <h3 class="font-bold text-stone-900">Pengaturan Modul Agenda</h3>
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm font-medium">Otomatisasi Kode QR Peserta</span>
+                        <input type="checkbox" checked class="w-5 h-5 accent-pramuka-800">
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm font-medium">Wajib Validasi NTA Aktif</span>
+                        <input type="checkbox" checked class="w-5 h-5 accent-pramuka-800">
+                    </div>
+                </div>
+            `;
+        }
+
+        // ==========================================
+        // 5. MODAL FORMS & ACTIONS
+        // ==========================================
+        function openModal(title, html) {
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-body').innerHTML = html;
+            const m = document.getElementById('app-modal');
+            m.classList.remove('hidden'); m.classList.add('flex');
+        }
+        function closeModal() {
+            const m = document.getElementById('app-modal');
+            m.classList.add('hidden'); m.classList.remove('flex');
+        }
+
+        function openAddPengurusModal() {
+            openModal('Tambah Pengurus', `
+                <form onsubmit="event.preventDefault(); const fd = new FormData(this); gasAddRecord('Pengurus', Object.fromEntries(fd), 'Pengurus disimpan ke Sheets!');" class="space-y-3 text-sm">
+                    <input required name="nta" placeholder="NTA (09.01.001.0150)" class="w-full px-3 py-2 rounded-xl border">
+                    <input required name="nama" placeholder="Nama Lengkap" class="w-full px-3 py-2 rounded-xl border">
+                    <input required name="jabatan" placeholder="Jabatan" class="w-full px-3 py-2 rounded-xl border">
+                    <input required name="unit" placeholder="Unit / Ambalan" class="w-full px-3 py-2 rounded-xl border">
+                    <select name="gender" class="w-full px-3 py-2 rounded-xl border"><option value="Pa">Pa</option><option value="Pi">Pi</option></select>
+                    <input type="hidden" name="status" value="Aktif">
+                    <input type="hidden" name="masaBakti" value="2026-2029">
+                    <button type="submit" class="w-full py-2.5 rounded-xl bg-pramuka-800 text-white font-semibold">Simpan ke Google Sheets</button>
+                </form>
+            `);
+        }
+
+        function openAddOrganisasiModal() {
+            openModal('Tambah Satuan Organisasi', `
+                <form onsubmit="event.preventDefault(); const fd = new FormData(this); gasAddRecord('Organisasi', Object.fromEntries(fd), 'Organisasi disimpan!');" class="space-y-3 text-sm">
+                    <input required name="kode" placeholder="Kode Gugus/Saka" class="w-full px-3 py-2 rounded-xl border">
+                    <input required name="nama" placeholder="Nama Satuan" class="w-full px-3 py-2 rounded-xl border">
+                    <select name="jenis" class="w-full px-3 py-2 rounded-xl border">
+                        <option value="Ambalan (Pa)">Ambalan (Pa)</option><option value="Ambalan (Pi)">Ambalan (Pi)</option>
+                        <option value="Satuan Karya (Saka)">Satuan Karya (Saka)</option><option value="Satuan Komunitas (Sako)">Satuan Komunitas (Sako)</option>
+                    </select>
+                    <input required name="pangkalan" placeholder="Pangkalan" class="w-full px-3 py-2 rounded-xl border">
+                    <input required type="number" name="jumlahAnggota" placeholder="Jumlah Anggota" class="w-full px-3 py-2 rounded-xl border">
+                    <input required name="pembina" placeholder="Nama Pembina" class="w-full px-3 py-2 rounded-xl border">
+                    <button type="submit" class="w-full py-2.5 rounded-xl bg-pramuka-800 text-white font-semibold">Simpan ke Google Sheets</button>
+                </form>
+            `);
+        }
+
+        function openAddAnggotaModal() {
+            openModal('Tambah Anggota', `
+                <form onsubmit="event.preventDefault(); const fd = new FormData(this); gasAddRecord('Anggota', Object.fromEntries(fd), 'Anggota tersimpan!');" class="space-y-3 text-sm">
+                    <input required name="nta" placeholder="NTA" class="w-full px-3 py-2 rounded-xl border">
+                    <input required name="nama" placeholder="Nama Lengkap" class="w-full px-3 py-2 rounded-xl border">
+                    <select name="gender" class="w-full px-3 py-2 rounded-xl border"><option value="Pa">Putra (Pa)</option><option value="Pi">Putri (Pi)</option></select>
+                    <select name="tingkatan" class="w-full px-3 py-2 rounded-xl border"><option value="Bantara">Bantara</option><option value="Laksana">Laksana</option><option value="Garuda">Garuda</option></select>
+                    <input required name="ambalan" placeholder="Nama Ambalan" class="w-full px-3 py-2 rounded-xl border">
+                    <input type="hidden" name="golongan" value="Penegak"><input type="hidden" name="status" value="Aktif">
+                    <button type="submit" class="w-full py-2.5 rounded-xl bg-pramuka-800 text-white font-semibold">Simpan ke Google Sheets</button>
+                </form>
+            `);
+        }
+
+        function openAddPartisipanModal() {
+            openModal('Daftarkan Partisipan Karier', `
+                <form onsubmit="event.preventDefault(); const fd = new FormData(this); gasAddRecord('Karier', Object.fromEntries(fd), 'Partisipan terdaftar!');" class="space-y-3 text-sm">
+                    <input required name="nama" placeholder="Nama Anggota" class="w-full px-3 py-2 rounded-xl border">
+                    <input required name="nta" placeholder="NTA" class="w-full px-3 py-2 rounded-xl border">
+                    <input required name="program" placeholder="Program (cth: Seleksi Pramuka Garuda)" class="w-full px-3 py-2 rounded-xl border">
+                    <input type="hidden" name="tkkWajib" value="5/10 Tuntas"><input type="hidden" name="progres" value="50"><input type="hidden" name="status" value="Berjalan">
+                    <button type="submit" class="w-full py-2.5 rounded-xl bg-pramuka-800 text-white font-semibold">Simpan</button>
+                </form>
+            `);
+        }
+
+        function openAddInventarisModal() {
+            openModal('Tambah Barang Inventaris', `
+                <form onsubmit="event.preventDefault(); const fd = new FormData(this); gasAddRecord('Inventaris', Object.fromEntries(fd), 'Inventaris ditambahkan!');" class="space-y-3 text-sm">
+                    <input required name="kode" placeholder="Kode Barang (INV-05)" class="w-full px-3 py-2 rounded-xl border">
+                    <input required name="nama" placeholder="Nama Barang" class="w-full px-3 py-2 rounded-xl border">
+                    <select name="kategori" class="w-full px-3 py-2 rounded-xl border"><option value="Perkemahan">Perkemahan</option><option value="Pioneering">Pioneering</option><option value="Navigasi & Peta">Navigasi & Peta</option></select>
+                    <input required type="number" name="jumlah" placeholder="Jumlah Unit" class="w-full px-3 py-2 rounded-xl border">
+                    <input required name="lokasi" placeholder="Lokasi Penyimpanan" class="w-full px-3 py-2 rounded-xl border">
+                    <input type="hidden" name="kondisi" value="Baik"><input type="hidden" name="terakhirInspeksi" value="2026-12-03">
+                    <button type="submit" class="w-full py-2.5 rounded-xl bg-pramuka-800 text-white font-semibold">Simpan</button>
+                </form>
+            `);
+        }
+
+        function openAddAgendaModal() {
+            openModal('Buat Agenda Kegiatan', `
+                <form onsubmit="event.preventDefault(); const fd = new FormData(this); gasAddRecord('Agenda', Object.fromEntries(fd), 'Agenda diterbitkan!');" class="space-y-3 text-sm">
+                    <input required name="kode" placeholder="Kode (EVT-2026-03)" class="w-full px-3 py-2 rounded-xl border">
+                    <input required name="nama" placeholder="Nama Kegiatan" class="w-full px-3 py-2 rounded-xl border">
+                    <input required name="tanggal" placeholder="Tanggal Pelaksanaan" class="w-full px-3 py-2 rounded-xl border">
+                    <input required name="lokasi" placeholder="Lokasi" class="w-full px-3 py-2 rounded-xl border">
+                    <input required type="number" name="kuota" placeholder="Kuota Peserta" class="w-full px-3 py-2 rounded-xl border">
+                    <input type="hidden" name="terdaftar" value="0"><input type="hidden" name="status" value="Pendaftaran Dibuka">
+                    <button type="submit" class="w-full py-2.5 rounded-xl bg-pramuka-800 text-white font-semibold">Terbitkan Agenda</button>
+                </form>
+            `);
+        }
+
+        function processQRCheckin() {
+            const code = document.getElementById('qr-ticket-input').value.trim();
+            if (!code) return showToast('Masukkan kode tiket terlebih dahulu.', 'error');
+            triggerGASCheckin(code);
+        }
+
+        function triggerGASCheckin(code) {
+            setLoading(true, 'Memvalidasi Cek-In QR...');
+            google.script.run
+                .withSuccessHandler(res => {
+                    setLoading(false);
+                    if (res.success) {
+                        applyServerData(res.data);
+                        renderPageContent();
+                        showToast(`Cek-In Berhasil: ${res.nama} (${res.waktu})`, 'success');
+                    } else {
+                        showToast(res.message, 'error');
+                    }
+                })
+                .withFailureHandler(err => {
+                    setLoading(false);
+                    showToast('Error Cek-In: ' + err.message, 'error');
+                })
+                .checkInPesertaByCode(code);
+        }
+
+        function downloadCSV(filename, rows) {
+            if (!rows || !rows.length) return;
+            const headers = Object.keys(rows[0]);
+            const csv = [headers.join(','), ...rows.map(r => headers.map(h => `"${String(r[h]).replace(/"/g, '""')}"`).join(','))].join('\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `${filename}_SIPRAMUKA.csv`;
+            link.click();
+            showToast(`File ${filename}_SIPRAMUKA.csv diunduh!`, 'success');
+        }
+
+        function copyJSONToClipboard(data) {
+            const ta = document.createElement('textarea');
+            ta.value = JSON.stringify(data, null, 2);
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('Data JSON disalin ke clipboard!', 'success');
+        }
+
+        function showToast(msg, type = 'info') {
+            const c = document.getElementById('toast-container');
+            const t = document.createElement('div');
+            const bg = type === 'success' ? 'bg-emerald-800' : type === 'error' ? 'bg-red-800' : 'bg-pramuka-900';
+            t.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg text-white text-xs sm:text-sm font-medium ${bg}`;
+            t.textContent = msg;
+            c.appendChild(t);
+            setTimeout(() => t.remove(), 3200);
+        }
+
+        window.onload = function () {
+            syncFromGoogleSheets();
+        };
+    </script>
+</body>
+</html>

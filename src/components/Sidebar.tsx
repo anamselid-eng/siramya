@@ -86,17 +86,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={() => onNavigate('dashboard', 'ringkasan')}
             className="flex items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-rose-500 rounded-md"
           >
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#A61C3C] via-[#800020] to-[#450415] flex items-center justify-center shrink-0 shadow-sm">
-              <svg
-                className="w-4 h-4 text-white"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path d="M12 2C10.5 4.5 9.5 7 10 9.5C7.5 8.5 5 9 3.5 10.5C5.5 11.5 8 11.5 10 11C8.5 13 7.5 15.5 8.5 18C9.5 16 11 14.5 12 13.5C13 14.5 14.5 16 15.5 18C16.5 15.5 15.5 13 14 11C16 11.5 18.5 11.5 20.5 10.5C19 9 16.5 8.5 14 9.5C14.5 7 13.5 4.5 12 2ZM12 15C10.34 15 9 16.34 9 18C9 19.66 10.34 21 12 21C13.66 21 15 19.66 15 18C15 16.34 13.66 15 12 15Z" />
-              </svg>
-            </div>
-            <span className="font-bold text-base tracking-tight text-white">SIPRAMYA</span>
+            <img
+              src="/assets/aistudio/1000128264_5cde1fc09840105519ee673702877afc-17_5_2025__00.48.56_20261204_204123_0000_8660ed1a.png"
+              alt="Logo Ramya Ratgata Selaawi"
+              className="h-8 w-auto max-w-[120px] object-contain object-left shrink-0"
+            />
           </button>
 
           <button

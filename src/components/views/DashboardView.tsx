@@ -1071,24 +1071,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               .join(', ')}`
                           : formatDateKeyIndonesian(cell.dateKey)
                       }
-                      className={`relative h-10 rounded-lg border text-xs font-medium tabular-nums flex flex-col items-center justify-center transition-all ${
+                      className={`relative h-9 w-9 sm:h-10 sm:w-10 mx-auto rounded-full border text-xs font-medium tabular-nums flex flex-col items-center justify-center transition-all ${
                         isSelected
-                          ? 'bg-gradient-to-br from-[#800020] to-[#4C0519] border-rose-400/60 text-white font-semibold shadow-sm'
+                          ? 'bg-gradient-to-br from-[#800020] to-[#4C0519] border-rose-400/70 text-white font-semibold shadow-[0_4px_16px_rgba(128,0,32,0.45)] scale-105'
                           : hasEvents && cell.inCurrentMonth
-                          ? 'bg-[#2D101B] border-[#7A233E] text-rose-100 hover:bg-[#3A1523]'
+                          ? 'bg-[#2D101B]/80 border-[#7A233E]/60 text-rose-100 hover:bg-[#3A1523] backdrop-blur-md'
                           : hasEvents
-                          ? 'bg-[#220B13] border-[#4E2231] text-[#C89AA9] hover:bg-[#2D101B]'
+                          ? 'bg-[#220B13]/60 border-[#4E2231]/50 text-[#C89AA9] hover:bg-[#2D101B]'
                           : isToday
-                          ? 'bg-[#230C15] border-amber-400/60 text-amber-300 font-semibold hover:bg-[#2D101B]'
+                          ? 'bg-[#230C15]/80 border-amber-400/70 text-amber-300 font-semibold shadow-sm hover:bg-[#2D101B]'
                           : cell.inCurrentMonth
-                          ? 'bg-transparent border-transparent text-[#E5CDD5] hover:bg-[#250D16] hover:border-[#3D1A26]'
+                          ? 'bg-transparent border-transparent text-[#E5CDD5] hover:bg-[#250D16]/80 hover:border-[#3D1A26]/50'
                           : 'bg-transparent border-transparent text-[#5E3A47] hover:bg-[#1E0A11]'
                       }`}
                     >
                       <span>{cell.day}</span>
                       {hasEvents && (
                         <span
-                          className={`mt-0.5 w-1.5 h-1.5 rounded-full ${
+                          className={`absolute bottom-1 w-1 h-1 rounded-full ${
                             isSelected ? 'bg-amber-300' : 'bg-rose-400'
                           }`}
                           aria-hidden="true"

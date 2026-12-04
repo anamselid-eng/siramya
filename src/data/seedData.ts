@@ -21,7 +21,7 @@ export const MENU_STRUCTURE: MenuSection[] = [
     icon: 'award',
     submenus: [
       { id: 'kelola-pengurus', label: 'Kelola Pengurus' },
-      { id: 'pembina', label: 'Pembina' },
+      { id: 'pembina', label: 'Kelola Pembina' },
       { id: 'kelola-organisasi', label: 'Kelola Organisasi' },
     ],
   },

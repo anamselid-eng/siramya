@@ -396,6 +396,52 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [search, setSearch] = useState('');
   const [kegiatanFilter, setKegiatanFilter] = useState<string>('Semua');
 
+  const [settingsUsername, setSettingsUsername] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [settingsMsg, setSettingsMsg] = useState('');
+  const [settingsLoading, setSettingsLoading] = useState(false);
+
+  const handleUpdateCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSettingsMsg('');
+    if (!currentPassword) {
+      setSettingsMsg('Masukkan kata sandi saat ini untuk konfirmasi.');
+      return;
+    }
+    setSettingsLoading(true);
+    try {
+      const token = localStorage.getItem('sipramya_token');
+      const res = await fetch('/api/auth/update-admin', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          currentPassword,
+          newUsername: settingsUsername,
+          newPassword: newPassword || undefined,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload.error || 'Gagal memperbarui kredensial.');
+      }
+      if (payload.token) {
+        localStorage.setItem('sipramya_token', payload.token);
+      }
+      setSettingsMsg('Kredensial akun berhasil diperbarui!');
+      setCurrentPassword('');
+      setNewPassword('');
+      onNotify('Kredensial akun berhasil diperbarui.', 'success');
+    } catch (err: any) {
+      setSettingsMsg(err.message || 'Gagal memperbarui kredensial.');
+    } finally {
+      setSettingsLoading(false);
+    }
+  };
+
   const [acaraModalOpen, setAcaraModalOpen] = useState(false);
   const [editingAcara, setEditingAcara] = useState<Agenda | null>(null);
   const [pesertaModalOpen, setPesertaModalOpen] = useState(false);
@@ -847,6 +893,73 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               />
             </div>
           </div>
+
+        {/* Pengaturan Kredensial Masuk */}
+        <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 space-y-4">
+          <div>
+            <h2 className="font-semibold text-white">Keamanan & Kredensial Masuk (Username & Kata Sandi)</h2>
+            <p className="text-xs text-[#B894A1] mt-0.5">
+              Ubah username/email dan kata sandi untuk autentikasi masuk ke Dashboard SIPRAMYA.
+            </p>
+          </div>
+
+          {settingsMsg && (
+            <div className={`p-3 rounded-lg text-xs ${settingsMsg.includes('berhasil') ? 'bg-emerald-950/40 border border-emerald-500/40 text-emerald-200' : 'bg-rose-950/40 border border-rose-500/40 text-rose-200'}`}>
+              {settingsMsg}
+            </div>
+          )}
+
+          <form onSubmit={handleUpdateCredentials} className="space-y-4 text-sm">
+            <div>
+              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                Username / Email Baru (Opsional)
+              </label>
+              <input
+                type="text"
+                value={settingsUsername}
+                onChange={(e) => setSettingsUsername(e.target.value)}
+                placeholder="Kosongkan jika tidak ingin mengubah username"
+                className={inputClass}
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                  Kata Sandi Saat Ini (Wajib)
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Masukkan kata sandi lama"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                  Kata Sandi Baru (Opsional)
+                </label>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Minimal 6 karakter"
+                  className={inputClass}
+                />
+              </div>
+            </div>
+            <div className="pt-2">
+              <button
+                type="submit"
+                disabled={settingsLoading}
+                className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold disabled:opacity-50 transition-all"
+              >
+                {settingsLoading ? 'Menyimpan...' : 'Simpan Kredensial Baru'}
+              </button>
+            </div>
+          </form>
+        </div>
 
           <div className="pt-4 border-t border-[#331520] space-y-3">
             <label className="flex items-center justify-between gap-4 cursor-pointer">

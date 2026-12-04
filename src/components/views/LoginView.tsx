@@ -75,6 +75,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
     };
   }, []);
 
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [resetting, setResetting] = useState(false);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -123,10 +126,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
         if (res.status === 409 && isSetupMode) {
           setIsSetupMode(false);
         }
-        setErrorMsg(payload.error || 'Gagal memproses login. Periksa kembali data Anda.');
+        const nextAttempts = failedAttempts + 1;
+        setFailedAttempts(nextAttempts);
+        setErrorMsg(
+          payload.error ||
+            `Username atau kata sandi salah. (Percobaan ke-${nextAttempts})`
+        );
         return;
       }
 
+      setFailedAttempts(0);
       onAuthenticated({
         token: payload.token,
         username: payload.user.username,
@@ -136,6 +145,28 @@ export const LoginView: React.FC<LoginViewProps> = ({
       setErrorMsg('Koneksi ke server terputus. Coba beberapa saat lagi.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (!window.confirm('Yakin ingin mereset kredensial admin? Anda akan diarahkan untuk membuat akun baru.')) {
+      return;
+    }
+    setResetting(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/auth/reset-admin', { method: 'POST' });
+      if (!res.ok) throw new Error('gagal reset');
+      setIsSetupMode(true);
+      setUsername('');
+      setPassword('');
+      setConfirmPassword('');
+      setFailedAttempts(0);
+      setErrorMsg('Akun berhasil direset. Silakan buat akun admin baru di bawah.');
+    } catch {
+      setErrorMsg('Gagal mereset akun. Coba muat ulang halaman.');
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -317,6 +348,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   </span>
                   {!submitting && <ArrowRight className="w-4 h-4" />}
                 </button>
+
+                {failedAttempts >= 2 && !isSetupMode && (
+                  <div className="pt-2 text-center">
+                    <button
+                      type="button"
+                      onClick={handleForgotPassword}
+                      disabled={resetting}
+                      className="text-xs text-rose-300 hover:text-rose-200 underline font-medium transition-colors"
+                    >
+                      {resetting ? 'Mereset akun...' : 'Lupa kata sandi? Reset akun admin'}
+                    </button>
+                  </div>
+                )}
               </form>
             )}
           </div>

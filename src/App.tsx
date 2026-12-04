@@ -138,8 +138,34 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    const token = localStorage.getItem('sipramya_token');
+    if (!token) return;
+    fetch('/api/auth/session', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => res.json())
+      .then((payload) => {
+        if (payload.authenticated && payload.user) {
+          setAuthSession({
+            token,
+            username: payload.user.username,
+            role: payload.user.role,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleAuthenticated = (session: AuthSession) => {
+    localStorage.setItem('sipramya_token', session.token);
+    setAuthSession(session);
+    addToast('Berhasil masuk ke Dashboard SIPRAMYA.', 'success');
+  };
+
   const handleLogout = async () => {
     const token = authSession?.token;
+    localStorage.removeItem('sipramya_token');
     setAuthSession(null);
     setIsMobileSidebarOpen(false);
     setIsSearchOpen(false);
@@ -155,6 +181,17 @@ export default function App() {
     }
     addToast('Anda telah keluar dari sesi dashboard.', 'info');
   };
+
+  if (!authSession) {
+    return (
+      <LoginView
+        namaGugusDepan={data.pengaturanAgenda.namaGugusDepan}
+        themeMode={data.pengaturanAgenda.themeMode === 'light' ? 'light' : 'dark'}
+        onToggleTheme={(mode) => updatePengaturan({ themeMode: mode })}
+        onAuthenticated={handleAuthenticated}
+      />
+    );
+  }
 
   return (
     <div className="relative flex h-screen overflow-hidden app-glass-canvas text-[#F8EEF1]">

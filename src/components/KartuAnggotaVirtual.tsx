@@ -163,9 +163,6 @@ export const KartuAnggotaVirtual: React.FC<KartuAnggotaVirtualProps> = ({
             data-kta-org-logo="true"
             className="h-8 sm:h-9 w-auto max-w-[102px] object-contain object-left"
           />
-          <span className="mt-1 text-[7.5px] sm:text-[8px] font-bold tracking-[0.03em] text-[#1E293B] leading-[1.25] break-words">
-            {topOrgCaption}
-          </span>
         </div>
 
         <div className="flex flex-col items-end shrink-0 pt-0.5">

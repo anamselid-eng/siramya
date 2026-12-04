@@ -292,15 +292,6 @@ async function renderKtaCanvas(
       drawH = drawW / ratio;
     }
     ctx.drawImage(logoImg, padX + 6 * S, padTop + 8 * S, drawW, drawH);
-
-    ctx.fillStyle = '#1E293B';
-    ctx.font = `700 ${Math.round(7.5 * S)}px "DM Sans", system-ui, sans-serif`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    const topLines = wrapTextLines(ctx, topOrgCaption, 168 * S, 2);
-    topLines.forEach((line, idx) => {
-      ctx.fillText(line, padX + 6 * S, padTop + 8 * S + drawH + (4 + idx * 10) * S);
-    });
     drewOrgLogo = true;
   } catch {
     drewOrgLogo = false;
@@ -312,13 +303,6 @@ async function renderKtaCanvas(
     ctx.fillStyle = '#991B1B';
     ctx.font = `800 italic ${Math.round(11 * S)}px "Plus Jakarta Sans", system-ui, sans-serif`;
     ctx.fillText('SIPRAMYA', padX + 6 * S, padTop + 8 * S);
-
-    ctx.fillStyle = '#1E293B';
-    ctx.font = `700 ${Math.round(7.5 * S)}px "DM Sans", system-ui, sans-serif`;
-    const topLines = wrapTextLines(ctx, topOrgCaption, 168 * S, 2);
-    topLines.forEach((line, idx) => {
-      ctx.fillText(line, padX + 6 * S, padTop + 8 * S + (16 + idx * 10) * S);
-    });
   }
 
   if (options.isValidBadge) {

@@ -317,6 +317,75 @@ async function startServer() {
     });
   });
 
+  app.post('/api/auth/reset-admin', (_req: Request, res: Response) => {
+    try {
+      if (fs.existsSync(ADMIN_STORE_PATH)) {
+        fs.unlinkSync(ADMIN_STORE_PATH);
+      }
+      res.json({ ok: true, message: 'Akun admin berhasil direset. Silakan buat akun baru.' });
+    } catch {
+      res.status(500).json({ error: 'Gagal mereset akun admin.' });
+    }
+  });
+
+  app.post('/api/auth/update-admin', (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const session = token ? verifySessionToken(token) : null;
+    if (!session && isEnvPasscodeConfigured()) {
+      res.status(403).json({ error: 'Mode lingkungan (ENV) aktif. Ubah kredensial melalui environment variables.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as { currentPassword?: unknown; newUsername?: unknown; newPassword?: unknown };
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newUsername = typeof body.newUsername === 'string' ? body.newUsername.trim() : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+    if (!currentPassword) {
+      res.status(400).json({ error: 'Kata sandi saat ini wajib diisi untuk konfirmasi.' });
+      return;
+    }
+
+    const stored = readStoredAdmin();
+    if (!stored) {
+      res.status(404).json({ error: 'Data admin tidak ditemukan.' });
+      return;
+    }
+
+    if (!verifyPasswordScrypt(currentPassword, stored.salt, stored.hash)) {
+      res.status(401).json({ error: 'Kata sandi saat ini salah.' });
+      return;
+    }
+
+    const targetUsername = newUsername || stored.username;
+    if (newPassword && newPassword.length < 6) {
+      res.status(400).json({ error: 'Kata sandi baru minimal 6 karakter.' });
+      return;
+    }
+
+    const salt = newPassword ? crypto.randomBytes(16).toString('hex') : stored.salt;
+    const hash = newPassword ? hashPasswordScrypt(newPassword, salt) : stored.hash;
+
+    const updatedRecord: StoredAdminRecord = {
+      username: targetUsername,
+      salt,
+      hash,
+      createdAt: stored.createdAt,
+    };
+
+    try {
+      fs.writeFileSync(ADMIN_STORE_PATH, JSON.stringify(updatedRecord, null, 2), 'utf8');
+      const newToken = signSessionToken(targetUsername, 'Admin SIPRAMYA');
+      res.json({
+        ok: true,
+        token: newToken,
+        user: { username: targetUsername, role: 'Admin SIPRAMYA' },
+      });
+    } catch {
+      res.status(500).json({ error: 'Gagal menyimpan pembaruan akun.' });
+    }
+  });
+
   app.get('/api/auth/session', (req: Request, res: Response) => {
     const token = extractBearerToken(req);
     if (!token) {

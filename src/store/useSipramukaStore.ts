@@ -11,16 +11,21 @@ import {
   Agenda,
   Anggota,
   CheckInResult,
+  DokumenKegiatan,
   Inventaris,
   KategoriInventaris,
   KondisiAset,
+  NotulensiRapat,
   Organisasi,
   PartisipanKarier,
+  PasbaraAngkatan,
   Pembina,
   PengaturanAgenda,
   Pengurus,
   PesertaAgenda,
+  RiwayatDiklat,
   SipramukaData,
+  SuratMenyurat,
   ToastItem,
 } from '../types/sipramuka';
 import { formatJakartaTimeNow, generateTicketCode, todayISODate } from '../utils/exportUtils';
@@ -95,12 +100,17 @@ function getInitialEmptyState(): SipramukaData {
     pengurus: [],
     pembina: [],
     organisasi: [],
+    pasbaraAngkatan: [],
     anggota: [],
     partisipanKarier: [],
+    diklat: [],
     inventaris: [],
     kategoriInventaris: [],
     agenda: [],
     pesertaAgenda: [],
+    suratMenyurat: [],
+    dokumenKegiatan: [],
+    notulensiRapat: [],
     pengaturanAgenda: {
       ...INITIAL_SEED_DATA.pengaturanAgenda,
       themeMode: cachedTheme,
@@ -118,12 +128,17 @@ function readOfflineCache(): SipramukaData | null {
       pengurus: Array.isArray(parsed.pengurus) ? parsed.pengurus : [],
       pembina: Array.isArray(parsed.pembina) ? parsed.pembina : [],
       organisasi: Array.isArray(parsed.organisasi) ? parsed.organisasi : [],
+      pasbaraAngkatan: Array.isArray(parsed.pasbaraAngkatan) ? parsed.pasbaraAngkatan : [],
       anggota: Array.isArray(parsed.anggota) ? parsed.anggota : [],
       partisipanKarier: Array.isArray(parsed.partisipanKarier) ? parsed.partisipanKarier : [],
+      diklat: Array.isArray(parsed.diklat) ? parsed.diklat : [],
       inventaris: Array.isArray(parsed.inventaris) ? parsed.inventaris : [],
       kategoriInventaris: Array.isArray(parsed.kategoriInventaris) ? parsed.kategoriInventaris : [],
       agenda: Array.isArray(parsed.agenda) ? parsed.agenda : [],
       pesertaAgenda: Array.isArray(parsed.pesertaAgenda) ? parsed.pesertaAgenda : [],
+      suratMenyurat: Array.isArray(parsed.suratMenyurat) ? parsed.suratMenyurat : [],
+      dokumenKegiatan: Array.isArray(parsed.dokumenKegiatan) ? parsed.dokumenKegiatan : [],
+      notulensiRapat: Array.isArray(parsed.notulensiRapat) ? parsed.notulensiRapat : [],
       pengaturanAgenda: {
         ...INITIAL_SEED_DATA.pengaturanAgenda,
         ...(parsed.pengaturanAgenda ?? {}),
@@ -543,6 +558,52 @@ export function useSipramukaStore() {
     [addToast, handlePersistError]
   );
 
+  // Pasbara 14 Angkatan & Anggota CRUD
+  const addPasbaraAngkatan = useCallback(
+    (payload: Omit<PasbaraAngkatan, 'id'>) => {
+      const item: PasbaraAngkatan = { ...payload, id: Date.now() };
+      setData((prev) => ({
+        ...prev,
+        pasbaraAngkatan: [...prev.pasbaraAngkatan, item],
+      }));
+      void upsertFirestoreDoc('pasbaraAngkatan', item).catch((err) =>
+        handlePersistError('data angkatan Pasbara 14', err)
+      );
+      addToast('Data angkatan Pasbara 14 disimpan ke Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const updatePasbaraAngkatan = useCallback(
+    (id: number, updates: Partial<PasbaraAngkatan>) => {
+      setData((prev) => ({
+        ...prev,
+        pasbaraAngkatan: prev.pasbaraAngkatan.map((item) =>
+          item.id === id ? { ...item, ...updates } : item
+        ),
+      }));
+      void patchFirestoreDoc('pasbaraAngkatan', id, updates as Record<string, unknown>).catch(
+        (err) => handlePersistError('pembaruan angkatan Pasbara 14', err)
+      );
+      addToast('Data angkatan Pasbara 14 diperbarui di Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const deletePasbaraAngkatan = useCallback(
+    (id: number) => {
+      setData((prev) => ({
+        ...prev,
+        pasbaraAngkatan: prev.pasbaraAngkatan.filter((item) => item.id !== id),
+      }));
+      void removeFirestoreDoc('pasbaraAngkatan', id).catch((err) =>
+        handlePersistError('penghapusan angkatan Pasbara 14', err)
+      );
+      addToast('Data angkatan Pasbara 14 dihapus dari Firestore.', 'info');
+    },
+    [addToast, handlePersistError]
+  );
+
   // Anggota CRUD (Tersinkronisasi dengan Pengurus)
   const addAnggota = useCallback(
     (payload: Omit<Anggota, 'id'>) => {
@@ -730,6 +791,193 @@ export function useSipramukaStore() {
         handlePersistError('penghapusan karier', err)
       );
       addToast('Partisipan karier dihapus dari Firestore.', 'info');
+    },
+    [addToast, handlePersistError]
+  );
+
+  // Diklat CRUD
+  const addDiklat = useCallback(
+    (payload: Omit<RiwayatDiklat, 'id'>) => {
+      const item: RiwayatDiklat = { ...payload, id: Date.now() };
+      setData((prev) => ({
+        ...prev,
+        diklat: [...prev.diklat, item],
+      }));
+      void upsertFirestoreDoc('diklat', item).catch((err) =>
+        handlePersistError('riwayat diklat', err)
+      );
+      addToast('Riwayat diklat disimpan ke Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const updateDiklat = useCallback(
+    (id: number, updates: Partial<RiwayatDiklat>) => {
+      setData((prev) => ({
+        ...prev,
+        diklat: prev.diklat.map((item) => (item.id === id ? { ...item, ...updates } : item)),
+      }));
+      void patchFirestoreDoc('diklat', id, updates as Record<string, unknown>).catch((err) =>
+        handlePersistError('pembaruan diklat', err)
+      );
+      addToast('Riwayat diklat diperbarui di Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const deleteDiklat = useCallback(
+    (id: number) => {
+      setData((prev) => ({
+        ...prev,
+        diklat: prev.diklat.filter((item) => item.id !== id),
+      }));
+      void removeFirestoreDoc('diklat', id).catch((err) =>
+        handlePersistError('penghapusan diklat', err)
+      );
+      addToast('Riwayat diklat dihapus dari Firestore.', 'info');
+    },
+    [addToast, handlePersistError]
+  );
+
+  // Surat Masuk & Keluar CRUD
+  const addSurat = useCallback(
+    (payload: Omit<SuratMenyurat, 'id'>) => {
+      const item: SuratMenyurat = { ...payload, id: Date.now() };
+      setData((prev) => ({
+        ...prev,
+        suratMenyurat: [...prev.suratMenyurat, item],
+      }));
+      void upsertFirestoreDoc('suratMenyurat', item).catch((err) =>
+        handlePersistError('arsip surat', err)
+      );
+      addToast('Arsip surat disimpan ke Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const updateSurat = useCallback(
+    (id: number, updates: Partial<SuratMenyurat>) => {
+      setData((prev) => ({
+        ...prev,
+        suratMenyurat: prev.suratMenyurat.map((item) =>
+          item.id === id ? { ...item, ...updates } : item
+        ),
+      }));
+      void patchFirestoreDoc('suratMenyurat', id, updates as Record<string, unknown>).catch((err) =>
+        handlePersistError('pembaruan surat', err)
+      );
+      addToast('Arsip surat diperbarui di Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const deleteSurat = useCallback(
+    (id: number) => {
+      setData((prev) => ({
+        ...prev,
+        suratMenyurat: prev.suratMenyurat.filter((item) => item.id !== id),
+      }));
+      void removeFirestoreDoc('suratMenyurat', id).catch((err) =>
+        handlePersistError('penghapusan surat', err)
+      );
+      addToast('Arsip surat dihapus dari Firestore.', 'info');
+    },
+    [addToast, handlePersistError]
+  );
+
+  // E-Proposal & LPJ CRUD
+  const addDokumenKegiatan = useCallback(
+    (payload: Omit<DokumenKegiatan, 'id'>) => {
+      const current = dataRef.current;
+      const prefix = payload.jenis === 'LPJ' ? 'LPJ' : 'PROP';
+      const autoKode =
+        payload.kodeDokumen?.trim() ||
+        `${prefix}-${new Date().getFullYear()}-${String(current.dokumenKegiatan.length + 1).padStart(2, '0')}`;
+      const item: DokumenKegiatan = { ...payload, kodeDokumen: autoKode, id: Date.now() };
+      setData((prev) => ({
+        ...prev,
+        dokumenKegiatan: [...prev.dokumenKegiatan, item],
+      }));
+      void upsertFirestoreDoc('dokumenKegiatan', item).catch((err) =>
+        handlePersistError('e-proposal & LPJ', err)
+      );
+      addToast(`${payload.jenis} berhasil diajukan & disimpan ke Firestore.`, 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const updateDokumenKegiatan = useCallback(
+    (id: number, updates: Partial<DokumenKegiatan>) => {
+      setData((prev) => ({
+        ...prev,
+        dokumenKegiatan: prev.dokumenKegiatan.map((item) =>
+          item.id === id ? { ...item, ...updates } : item
+        ),
+      }));
+      void patchFirestoreDoc('dokumenKegiatan', id, updates as Record<string, unknown>).catch(
+        (err) => handlePersistError('pembaruan e-proposal & LPJ', err)
+      );
+      addToast('Dokumen kegiatan diperbarui di Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const deleteDokumenKegiatan = useCallback(
+    (id: number) => {
+      setData((prev) => ({
+        ...prev,
+        dokumenKegiatan: prev.dokumenKegiatan.filter((item) => item.id !== id),
+      }));
+      void removeFirestoreDoc('dokumenKegiatan', id).catch((err) =>
+        handlePersistError('penghapusan dokumen kegiatan', err)
+      );
+      addToast('Dokumen kegiatan dihapus dari Firestore.', 'info');
+    },
+    [addToast, handlePersistError]
+  );
+
+  // Notulensi Rapat CRUD
+  const addNotulensi = useCallback(
+    (payload: Omit<NotulensiRapat, 'id'>) => {
+      const item: NotulensiRapat = { ...payload, id: Date.now() };
+      setData((prev) => ({
+        ...prev,
+        notulensiRapat: [...prev.notulensiRapat, item],
+      }));
+      void upsertFirestoreDoc('notulensiRapat', item).catch((err) =>
+        handlePersistError('notulensi rapat', err)
+      );
+      addToast('Notulensi rapat disimpan ke Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const updateNotulensi = useCallback(
+    (id: number, updates: Partial<NotulensiRapat>) => {
+      setData((prev) => ({
+        ...prev,
+        notulensiRapat: prev.notulensiRapat.map((item) =>
+          item.id === id ? { ...item, ...updates } : item
+        ),
+      }));
+      void patchFirestoreDoc('notulensiRapat', id, updates as Record<string, unknown>).catch(
+        (err) => handlePersistError('pembaruan notulensi', err)
+      );
+      addToast('Notulensi rapat diperbarui di Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const deleteNotulensi = useCallback(
+    (id: number) => {
+      setData((prev) => ({
+        ...prev,
+        notulensiRapat: prev.notulensiRapat.filter((item) => item.id !== id),
+      }));
+      void removeFirestoreDoc('notulensiRapat', id).catch((err) =>
+        handlePersistError('penghapusan notulensi', err)
+      );
+      addToast('Notulensi rapat dihapus dari Firestore.', 'info');
     },
     [addToast, handlePersistError]
   );
@@ -1109,10 +1357,14 @@ export function useSipramukaStore() {
           pengurus: importedPengurus,
           pembina: importedPembina,
           organisasi: Array.isArray(parsed.organisasi) ? parsed.organisasi : current.organisasi,
+          pasbaraAngkatan: Array.isArray(parsed.pasbaraAngkatan)
+            ? parsed.pasbaraAngkatan
+            : current.pasbaraAngkatan,
           anggota: parsed.anggota,
           partisipanKarier: Array.isArray(parsed.partisipanKarier)
             ? parsed.partisipanKarier
             : current.partisipanKarier,
+          diklat: Array.isArray(parsed.diklat) ? parsed.diklat : current.diklat,
           inventaris: Array.isArray(parsed.inventaris) ? parsed.inventaris : current.inventaris,
           kategoriInventaris: Array.isArray(parsed.kategoriInventaris)
             ? parsed.kategoriInventaris
@@ -1121,6 +1373,15 @@ export function useSipramukaStore() {
           pesertaAgenda: Array.isArray(parsed.pesertaAgenda)
             ? parsed.pesertaAgenda
             : current.pesertaAgenda,
+          suratMenyurat: Array.isArray(parsed.suratMenyurat)
+            ? parsed.suratMenyurat
+            : current.suratMenyurat,
+          dokumenKegiatan: Array.isArray(parsed.dokumenKegiatan)
+            ? parsed.dokumenKegiatan
+            : current.dokumenKegiatan,
+          notulensiRapat: Array.isArray(parsed.notulensiRapat)
+            ? parsed.notulensiRapat
+            : current.notulensiRapat,
           pengaturanAgenda: {
             ...current.pengaturanAgenda,
             ...(parsed.pengaturanAgenda ?? {}),
@@ -1202,15 +1463,28 @@ export function useSipramukaStore() {
             : current.pengurus,
           pembina: Array.isArray(json.pembina) ? json.pembina : current.pembina,
           organisasi: Array.isArray(json.organisasi) ? json.organisasi : current.organisasi,
+          pasbaraAngkatan: Array.isArray(json.pasbaraAngkatan)
+            ? json.pasbaraAngkatan
+            : current.pasbaraAngkatan,
           anggota: Array.isArray(json.anggota) ? json.anggota : current.anggota,
           partisipanKarier: Array.isArray(json.partisipanKarier)
             ? json.partisipanKarier
             : current.partisipanKarier,
+          diklat: Array.isArray(json.diklat) ? json.diklat : current.diklat,
           inventaris: Array.isArray(json.inventaris) ? json.inventaris : current.inventaris,
           agenda: Array.isArray(json.agenda) ? json.agenda : current.agenda,
           pesertaAgenda: Array.isArray(json.pesertaAgenda)
             ? json.pesertaAgenda
             : current.pesertaAgenda,
+          suratMenyurat: Array.isArray(json.suratMenyurat)
+            ? json.suratMenyurat
+            : current.suratMenyurat,
+          dokumenKegiatan: Array.isArray(json.dokumenKegiatan)
+            ? json.dokumenKegiatan
+            : current.dokumenKegiatan,
+          notulensiRapat: Array.isArray(json.notulensiRapat)
+            ? json.notulensiRapat
+            : current.notulensiRapat,
           lastSyncedAt: new Date().toISOString(),
         };
 
@@ -1246,12 +1520,18 @@ export function useSipramukaStore() {
     addOrganisasi,
     updateOrganisasi,
     deleteOrganisasi,
+    addPasbaraAngkatan,
+    updatePasbaraAngkatan,
+    deletePasbaraAngkatan,
     addAnggota,
     updateAnggota,
     deleteAnggota,
     addPartisipanKarier,
     updatePartisipanKarier,
     deletePartisipanKarier,
+    addDiklat,
+    updateDiklat,
+    deleteDiklat,
     addInventaris,
     updateInventaris,
     inspectInventaris,
@@ -1263,6 +1543,15 @@ export function useSipramukaStore() {
     deleteAgenda,
     addPesertaAgenda,
     deletePesertaAgenda,
+    addSurat,
+    updateSurat,
+    deleteSurat,
+    addDokumenKegiatan,
+    updateDokumenKegiatan,
+    deleteDokumenKegiatan,
+    addNotulensi,
+    updateNotulensi,
+    deleteNotulensi,
     checkInByTicketCode,
     undoCheckIn,
     updatePengaturan,

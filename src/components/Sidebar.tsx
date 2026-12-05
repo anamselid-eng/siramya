@@ -2,9 +2,11 @@ import React from 'react';
 import {
   Award,
   Briefcase,
+  Building2,
   CalendarDays,
   ChevronDown,
   ChevronsUpDown,
+  FileText,
   HelpCircle,
   Home,
   LayoutDashboard,
@@ -16,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { MENU_STRUCTURE } from '../data/seedData';
-import { MenuId, SubmenuId } from '../types/sipramuka';
+import { AccountType, MenuId, SubmenuId } from '../types/sipramuka';
 
 interface SidebarProps {
   activeMenu: MenuId;
@@ -26,6 +28,7 @@ interface SidebarProps {
   isCollapsedDesktop: boolean;
   adminName: string;
   adminRole: string;
+  accountType?: AccountType;
   onToggleSection: (menuId: MenuId) => void;
   onNavigate: (menuId: MenuId, submenuId: SubmenuId) => void;
   onOpenSearch: () => void;
@@ -37,10 +40,12 @@ interface SidebarProps {
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   'layout-dashboard': LayoutDashboard,
   award: Briefcase,
+  'building-2': Building2,
   users: Users,
   medal: Medal,
   tent: Tent,
   'calendar-days': CalendarDays,
+  'file-text': FileText,
 };
 
 function getInitials(name: string): string {
@@ -58,6 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpenMobile,
   isCollapsedDesktop,
   adminName,
+  accountType = 'admin_utama',
   onToggleSection,
   onNavigate,
   onOpenSearch,
@@ -66,6 +72,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onLogout,
 }) => {
   const isHomeActive = activeMenu === 'dashboard' && activeSubmenu === 'ringkasan';
+  const accountBadgeLabel = accountType === 'pengelola_data' ? 'Pengelola Data' : 'Admin Utama';
 
   return (
     <>
@@ -224,7 +231,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#800020]/65 to-[#4C0519]/75 border border-rose-400/40 text-rose-100 font-bold text-[11px] flex items-center justify-center shrink-0">
                 {getInitials(adminName)}
               </div>
-              <span className="text-xs font-medium text-[#F8EEF1] truncate">{adminName}</span>
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-[#F8EEF1] truncate">{adminName}</div>
+                <div className="text-[10px] text-[#B894A1] truncate">{accountBadgeLabel}</div>
+              </div>
             </div>
             <ChevronsUpDown className="w-3.5 h-3.5 text-[#9C7683] shrink-0" />
           </button>

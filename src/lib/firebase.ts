@@ -28,12 +28,17 @@ export const FIRESTORE_COLLECTIONS = {
   pengurus: 'pengurus',
   pembina: 'pembina',
   organisasi: 'organisasi',
+  pasbaraAngkatan: 'pasbaraAngkatan',
   anggota: 'anggota',
   partisipanKarier: 'partisipanKarier',
+  diklat: 'diklat',
   inventaris: 'inventaris',
   kategoriInventaris: 'kategoriInventaris',
   agenda: 'agenda',
   pesertaAgenda: 'pesertaAgenda',
+  suratMenyurat: 'suratMenyurat',
+  dokumenKegiatan: 'dokumenKegiatan',
+  notulensiRapat: 'notulensiRapat',
   pengaturan: 'pengaturan',
 } as const;
 
@@ -41,12 +46,17 @@ export const DATA_COLLECTION_KEYS = [
   'pengurus',
   'pembina',
   'organisasi',
+  'pasbaraAngkatan',
   'anggota',
   'partisipanKarier',
+  'diklat',
   'inventaris',
   'kategoriInventaris',
   'agenda',
   'pesertaAgenda',
+  'suratMenyurat',
+  'dokumenKegiatan',
+  'notulensiRapat',
 ] as const;
 
 export type DataCollectionKey = (typeof DATA_COLLECTION_KEYS)[number];

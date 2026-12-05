@@ -17,7 +17,7 @@ import {
 } from '../lib/firebase';
 import { PengaturanAgenda, SipramukaData } from '../types/sipramuka';
 
-const MAX_FIRESTORE_STRING_BYTES = 700_000;
+const MAX_FIRESTORE_STRING_BYTES = 850_000;
 
 /**
  * Strip undefined values recursively so Firestore setDoc/updateDoc never throws
@@ -206,6 +206,20 @@ export async function upsertFirestoreDoc<T extends { id: number }>(
   if (typeof prepared.logo === 'string' && prepared.logo.length > 450_000) {
     prepared.logo = await compressImageDataUrlForFirestore(prepared.logo);
   }
+  if (
+    typeof prepared.lampiranDataUrl === 'string' &&
+    prepared.lampiranDataUrl.startsWith('data:image/') &&
+    prepared.lampiranDataUrl.length > 450_000
+  ) {
+    prepared.lampiranDataUrl = await compressImageDataUrlForFirestore(prepared.lampiranDataUrl);
+  }
+  if (
+    typeof prepared.sertifikatDataUrl === 'string' &&
+    prepared.sertifikatDataUrl.startsWith('data:image/') &&
+    prepared.sertifikatDataUrl.length > 450_000
+  ) {
+    prepared.sertifikatDataUrl = await compressImageDataUrlForFirestore(prepared.sertifikatDataUrl);
+  }
   await setDoc(doc(db, colName, String(item.id)), sanitizeFirestoreValue(prepared), {
     merge: true,
   });
@@ -223,6 +237,20 @@ export async function patchFirestoreDoc(
   }
   if (typeof prepared.logo === 'string' && prepared.logo.length > 450_000) {
     prepared.logo = await compressImageDataUrlForFirestore(prepared.logo);
+  }
+  if (
+    typeof prepared.lampiranDataUrl === 'string' &&
+    prepared.lampiranDataUrl.startsWith('data:image/') &&
+    prepared.lampiranDataUrl.length > 450_000
+  ) {
+    prepared.lampiranDataUrl = await compressImageDataUrlForFirestore(prepared.lampiranDataUrl);
+  }
+  if (
+    typeof prepared.sertifikatDataUrl === 'string' &&
+    prepared.sertifikatDataUrl.startsWith('data:image/') &&
+    prepared.sertifikatDataUrl.length > 450_000
+  ) {
+    prepared.sertifikatDataUrl = await compressImageDataUrlForFirestore(prepared.sertifikatDataUrl);
   }
   await setDoc(doc(db, colName, String(id)), sanitizeFirestoreValue(prepared), { merge: true });
 }

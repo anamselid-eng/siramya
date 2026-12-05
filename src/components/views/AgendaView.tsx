@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   CheckCircle2,
@@ -7,7 +7,10 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   KeyRound,
+  Lock,
   Mail,
   MessageCircle,
   Moon,
@@ -17,28 +20,38 @@ import {
   RotateCcw,
   Search,
   Send,
+  Shield,
+  ShieldAlert,
   ShieldCheck,
   Sun,
   Trash2,
   Upload,
+  UserPlus,
+  Users,
 } from 'lucide-react';
 import {
+  AccountType,
   Agenda,
   CheckInResult,
+  ManagedUserRecord,
   MenuId,
   PengaturanAgenda,
   PesertaAgenda,
   SipramukaData,
   SubmenuId,
+  UserPermissions,
 } from '../../types/sipramuka';
 import { copyJSONToClipboard, downloadJSON } from '../../utils/exportUtils';
 import { Modal } from '../Modal';
 import { CheckInQrPanel } from './CheckInQrPanel';
 
 export interface AuthAccountSummary {
+  id?: string;
   username: string;
   email: string;
   role: string;
+  accountType: AccountType;
+  permissions: UserPermissions;
   isEnvAdmin?: boolean;
 }
 
@@ -57,6 +70,7 @@ interface AgendaViewProps {
   firestoreError?: string | null;
   authToken?: string | null;
   authUser?: AuthAccountSummary | null;
+  permissions?: UserPermissions;
   onNavigate: (menuId: MenuId, submenuId: SubmenuId) => void;
   onAddAgenda: (payload: Omit<Agenda, 'id'>) => void;
   onUpdateAgenda: (id: number, updates: Partial<Agenda>) => void;
@@ -418,6 +432,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   firestoreError = null,
   authToken = null,
   authUser = null,
+  permissions = { canCreate: true, canEdit: true, canDelete: true },
   onNavigate,
   onAddAgenda,
   onUpdateAgenda,
@@ -434,6 +449,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   onUpdateAuthAccount,
   onNotify,
 }) => {
+  const isAdminUtama = !authUser || authUser.accountType === 'admin_utama';
+  const canCreate = isAdminUtama || Boolean(permissions.canCreate);
+  const canEdit = isAdminUtama || Boolean(permissions.canEdit);
+  const canDelete = isAdminUtama || Boolean(permissions.canDelete);
+
   const [search, setSearch] = useState('');
   const [kegiatanFilter, setKegiatanFilter] = useState<string>('Semua');
 
@@ -441,6 +461,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [editingAcara, setEditingAcara] = useState<Agenda | null>(null);
   const [pesertaModalOpen, setPesertaModalOpen] = useState(false);
   const [showGasSnippet, setShowGasSnippet] = useState(false);
+  const [confirmResetSeed, setConfirmResetSeed] = useState(false);
 
   // Account credentials form state
   const [accountUsername, setAccountUsername] = useState(authUser?.username ?? '');
@@ -449,6 +470,67 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [savingAccount, setSavingAccount] = useState(false);
+
+  // Admin Utama: Manajemen Akses & Akun Pengelola Data state
+  const [managedUsers, setManagedUsers] = useState<ManagedUserRecord[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
+  const [createUserModalOpen, setCreateUserModalOpen] = useState(false);
+  const [newUserUsername, setNewUserUsername] = useState('');
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [showNewUserPass, setShowNewUserPass] = useState(false);
+  const [newUserRole, setNewUserRole] = useState('Pengelola Data');
+  const [newUserType, setNewUserType] = useState<AccountType>('pengelola_data');
+  const [newUserPerms, setNewUserPerms] = useState<UserPermissions>({
+    canCreate: true,
+    canEdit: false,
+    canDelete: false,
+  });
+  const [savingManagedUser, setSavingManagedUser] = useState(false);
+
+  const [editingManagedUser, setEditingManagedUser] = useState<ManagedUserRecord | null>(null);
+  const [editUserRole, setEditUserRole] = useState('');
+  const [editUserEmail, setEditUserEmail] = useState('');
+  const [editUserNewPassword, setEditUserNewPassword] = useState('');
+  const [editUserType, setEditUserType] = useState<AccountType>('pengelola_data');
+  const [editUserPerms, setEditUserPerms] = useState<UserPermissions>({
+    canCreate: true,
+    canEdit: false,
+    canDelete: false,
+  });
+  const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
+
+  const fetchManagedUsers = useCallback(async () => {
+    if (!authToken || !isAdminUtama) return;
+    setLoadingUsers(true);
+    setUsersError(null);
+    try {
+      const res = await fetch('/api/auth/users', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        users?: ManagedUserRecord[];
+        error?: string;
+      };
+      if (!res.ok || !Array.isArray(json.users)) {
+        setUsersError(json.error || 'Gagal memuat daftar akun pengguna.');
+        return;
+      }
+      setManagedUsers(json.users);
+    } catch {
+      setUsersError('Koneksi ke server terputus saat memuat daftar akun.');
+    } finally {
+      setLoadingUsers(false);
+    }
+  }, [authToken, isAdminUtama]);
+
+  useEffect(() => {
+    if (activeSubmenu === 'pengaturan' && isAdminUtama && authToken) {
+      void fetchManagedUsers();
+    }
+  }, [activeSubmenu, isAdminUtama, authToken, fetchManagedUsers]);
 
   // Undangan WhatsApp Modal state
   const [undanganModalOpen, setUndanganModalOpen] = useState(false);
@@ -636,14 +718,16 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             </select>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setPesertaModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Tambah Peserta</span>
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => setPesertaModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Peserta</span>
+            </button>
+          )}
         </div>
 
         <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] overflow-hidden">
@@ -713,15 +797,17 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                               Cek In
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => onDeletePeserta(p.id)}
-                            title="Hapus Peserta"
-                            aria-label={`Hapus ${p.nama}`}
-                            className="p-1.5 rounded-lg border border-rose-900/70 bg-[#16070C] hover:bg-rose-950/60 text-rose-400 transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => onDeletePeserta(p.id)}
+                              title="Hapus Peserta"
+                              aria-label={`Hapus ${p.nama}`}
+                              className="p-1.5 rounded-lg border border-rose-900/70 bg-[#16070C] hover:bg-rose-950/60 text-rose-400 transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -837,8 +923,255 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     const settings = data.pengaturanAgenda;
     const isLightMode = settings.themeMode === 'light';
 
+    const resetCreateUserForm = () => {
+      setNewUserUsername('');
+      setNewUserEmail('');
+      setNewUserPassword('');
+      setShowNewUserPass(false);
+      setNewUserRole('Pengelola Data');
+      setNewUserType('pengelola_data');
+      setNewUserPerms({ canCreate: true, canEdit: false, canDelete: false });
+    };
+
+    const handleCreateManagedUser = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!authToken || !isAdminUtama) return;
+      setSavingManagedUser(true);
+      try {
+        const res = await fetch('/api/auth/create-user', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            username: newUserUsername.trim(),
+            email: newUserEmail.trim(),
+            password: newUserPassword,
+            role:
+              newUserRole.trim() ||
+              (newUserType === 'admin_utama' ? 'Admin Utama' : 'Pengelola Data'),
+            accountType: newUserType,
+            permissions:
+              newUserType === 'admin_utama'
+                ? { canCreate: true, canEdit: true, canDelete: true }
+                : newUserPerms,
+          }),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          user?: ManagedUserRecord;
+          error?: string;
+        };
+        if (!res.ok || !json.user) {
+          onNotify(json.error || 'Gagal membuat akun pengguna.', 'error');
+          return;
+        }
+        setManagedUsers((prev) => [...prev, json.user!]);
+        setCreateUserModalOpen(false);
+        resetCreateUserForm();
+        onNotify(`Akun ${json.user.username} berhasil dibuat.`, 'success');
+      } catch {
+        onNotify('Koneksi ke server terputus.', 'error');
+      } finally {
+        setSavingManagedUser(false);
+      }
+    };
+
+    const openEditManagedUserModal = (target: ManagedUserRecord) => {
+      setEditingManagedUser(target);
+      setEditUserRole(target.role);
+      setEditUserEmail(target.email);
+      setEditUserNewPassword('');
+      setEditUserType(target.accountType);
+      setEditUserPerms(target.permissions);
+    };
+
+    const handleUpdateManagedUser = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!authToken || !isAdminUtama || !editingManagedUser) return;
+      setSavingManagedUser(true);
+      try {
+        const res = await fetch('/api/auth/update-user', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            userId: editingManagedUser.id,
+            role: editUserRole.trim(),
+            email: editUserEmail.trim(),
+            newPassword: editUserNewPassword || undefined,
+            accountType: editUserType,
+            permissions:
+              editUserType === 'admin_utama'
+                ? { canCreate: true, canEdit: true, canDelete: true }
+                : editUserPerms,
+          }),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          user?: ManagedUserRecord;
+          error?: string;
+        };
+        if (!res.ok || !json.user) {
+          onNotify(json.error || 'Gagal memperbarui hak akses akun.', 'error');
+          return;
+        }
+        setManagedUsers((prev) =>
+          prev.map((u) => (u.id === json.user!.id ? json.user! : u))
+        );
+        setEditingManagedUser(null);
+        onNotify(`Hak akses ${json.user.username} berhasil diperbarui.`, 'success');
+      } catch {
+        onNotify('Koneksi ke server terputus.', 'error');
+      } finally {
+        setSavingManagedUser(false);
+      }
+    };
+
+    const handleQuickTogglePermission = async (
+      target: ManagedUserRecord,
+      permKey: keyof UserPermissions
+    ) => {
+      if (!authToken || !isAdminUtama || target.accountType !== 'pengelola_data') return;
+      const nextPerms: UserPermissions = {
+        ...target.permissions,
+        [permKey]: !target.permissions[permKey],
+      };
+      try {
+        const res = await fetch('/api/auth/update-user', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            userId: target.id,
+            permissions: nextPerms,
+          }),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          user?: ManagedUserRecord;
+          error?: string;
+        };
+        if (!res.ok || !json.user) {
+          onNotify(json.error || 'Gagal mengubah izin akses.', 'error');
+          return;
+        }
+        setManagedUsers((prev) =>
+          prev.map((u) => (u.id === json.user!.id ? json.user! : u))
+        );
+        onNotify(`Izin akses ${target.username} diperbarui.`, 'success');
+      } catch {
+        onNotify('Koneksi ke server terputus.', 'error');
+      }
+    };
+
+    const handleDeleteManagedUser = async (userId: string) => {
+      if (!authToken || !isAdminUtama) return;
+      setSavingManagedUser(true);
+      try {
+        const res = await fetch('/api/auth/delete-user', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({ userId }),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+        };
+        if (!res.ok) {
+          onNotify(json.error || 'Gagal menghapus akun.', 'error');
+          return;
+        }
+        setManagedUsers((prev) => prev.filter((u) => u.id !== userId));
+        setConfirmDeleteUserId(null);
+        onNotify('Akun pengguna berhasil dihapus.', 'success');
+      } catch {
+        onNotify('Koneksi ke server terputus.', 'error');
+      } finally {
+        setSavingManagedUser(false);
+      }
+    };
+
     return (
       <div className="max-w-3xl space-y-6">
+        {/* Ringkasan Peran & Hak Akses Akun Aktif */}
+        {authUser && (
+          <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                  isAdminUtama
+                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-400'
+                    : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                }`}
+              >
+                {isAdminUtama ? (
+                  <ShieldCheck className="w-5 h-5" />
+                ) : (
+                  <ShieldAlert className="w-5 h-5" />
+                )}
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-white">{authUser.username}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                      isAdminUtama
+                        ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                        : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                    }`}
+                  >
+                    {isAdminUtama ? 'Admin Utama · Akses Penuh' : 'Pengelola Data · Akses Terbatas'}
+                  </span>
+                </div>
+                <p className="text-xs text-[#B894A1] mt-1">
+                  {isAdminUtama
+                    ? 'Anda memegang kendali penuh atas data, pengaturan sistem, serta pembuatan dan pembatasan akses akun Pengelola Data.'
+                    : 'Akun Anda dikelola oleh Admin Utama dengan pembatasan hak aksi sesuai izin di samping.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0 text-[11px] font-semibold">
+              <span
+                className={`px-2 py-1 rounded-md border ${
+                  canCreate
+                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                    : 'bg-[#16070C] border-[#3D1A26] text-[#9C7683]'
+                }`}
+              >
+                Tambah: {canCreate ? 'Aktif' : 'Dibatasi'}
+              </span>
+              <span
+                className={`px-2 py-1 rounded-md border ${
+                  canEdit
+                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                    : 'bg-rose-950/60 border-rose-800/60 text-rose-300'
+                }`}
+              >
+                Edit: {canEdit ? 'Aktif' : 'Dibatasi'}
+              </span>
+              <span
+                className={`px-2 py-1 rounded-md border ${
+                  canDelete
+                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                    : 'bg-rose-950/60 border-rose-800/60 text-rose-300'
+                }`}
+              >
+                Hapus: {canDelete ? 'Aktif' : 'Dibatasi'}
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Pilihan Geser Mode Tampilan Gelap / Terang */}
         <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -902,178 +1235,723 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 space-y-5">
-          <div>
-            <h2 className="font-semibold text-white">Identitas Gugus Depan &amp; Modul Agenda</h2>
-            <p className="text-xs text-[#B894A1] mt-0.5">
-              Seluruh perubahan disimpan dan disinkronkan secara real-time ke Firebase Cloud
-              Firestore (project <span className="font-mono text-white">siramya</span>) di semua
-              perangkat.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-            <div>
-              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
-                Nama Gugus Depan
-              </label>
-              <input
-                type="text"
-                value={settings.namaGugusDepan}
-                onChange={(e) => onUpdatePengaturan({ namaGugusDepan: e.target.value })}
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
-                Template Kartu Peserta
-              </label>
-              <select
-                value={settings.templateKartu}
-                onChange={(e) =>
-                  onUpdatePengaturan({
-                    templateKartu: e.target.value as PengaturanAgenda['templateKartu'],
-                  })
-                }
-                className={inputClass}
-              >
-                <option value="Cokelat Klasik Pramuka">Cokelat Klasik Pramuka</option>
-                <option value="Krem Eksekutif">Krem Eksekutif</option>
-                <option value="Putih Minimalis">Putih Minimalis</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
-                Nama Admin / Pembina
-              </label>
-              <input
-                type="text"
-                value={settings.namaAdmin}
-                onChange={(e) => onUpdatePengaturan({ namaAdmin: e.target.value })}
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Jabatan Admin</label>
-              <input
-                type="text"
-                value={settings.jabatanAdmin}
-                onChange={(e) => onUpdatePengaturan({ jabatanAdmin: e.target.value })}
-                className={inputClass}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
-                Email Admin Pengirim (Atas Nama Pengiriman Undangan)
-              </label>
-              <input
-                type="email"
-                value={settings.emailAdmin ?? authAccountEmail}
-                onChange={(e) => onUpdatePengaturan({ emailAdmin: e.target.value })}
-                placeholder={authAccountEmail || 'admin@gugusdepan.sch.id'}
-                className={inputClass}
-              />
-              <p className="text-[11px] text-[#9C7683] mt-1">
-                Digunakan sebagai identitas pengirim &amp; alamat balasan (Reply-To) saat mengirim
-                undangan email kepada Anggota dan Pembina.
-              </p>
-            </div>
-          </div>
-
-          <div className="pt-4 border-t border-[#331520] space-y-3">
-            <label className="flex items-center justify-between gap-4 cursor-pointer">
-              <div>
-                <div className="text-sm font-medium text-[#FAF2F5]">
-                  Otomatisasi Kode QR Peserta
+        {/* MANAJEMEN AKSES PENGGUNA & AKUN PENGELOLA DATA (KHUSUS ADMIN UTAMA) */}
+        {isAdminUtama && (
+          <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-[#800020]/30 border border-[#B91C4A]/40 flex items-center justify-center text-rose-300 shrink-0">
+                  <Users className="w-4 h-4" />
                 </div>
-                <div className="text-xs text-[#B894A1]">
-                  Buat kode QR & identitas peserta otomatis saat mendaftar
+                <div>
+                  <h2 className="font-semibold text-white">
+                    Manajemen Akses &amp; Akun Pengelola Data
+                  </h2>
+                  <p className="text-xs text-[#B894A1] mt-0.5">
+                    Buat akun Pengelola Data dan atur batasan hak akses (Tambah, Edit, dan Hapus
+                    data). Pendaftaran mandiri di halaman login telah dinonaktifkan.
+                  </p>
                 </div>
               </div>
-              <input
-                type="checkbox"
-                checked={settings.autoGenerateQR}
-                onChange={(e) => onUpdatePengaturan({ autoGenerateQR: e.target.checked })}
-                className="w-4 h-4 accent-[#800020]"
-              />
-            </label>
 
-            <label className="flex items-center justify-between gap-4 cursor-pointer">
-              <div>
-                <div className="text-sm font-medium text-[#FAF2F5]">Wajib Validasi NTA Aktif</div>
-                <div className="text-xs text-[#B894A1]">
-                  Mengharuskan input NTA saat pendaftaran peserta
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                checked={settings.wajibVerifikasiNTA}
-                onChange={(e) => onUpdatePengaturan({ wajibVerifikasiNTA: e.target.checked })}
-                className="w-4 h-4 accent-[#800020]"
-              />
-            </label>
-          </div>
-        </div>
-
-        <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-semibold text-white">
-                Sinkronisasi Google Apps Script (Opsional)
-              </h2>
-              <p className="text-xs text-[#B894A1] mt-0.5">
-                Tempel URL Web App Google Apps Script jika ingin menarik data langsung dari Google
-                Sheets ke Vercel.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowGasSnippet((v) => !v)}
-              className="text-xs font-medium text-rose-300 hover:underline"
-            >
-              {showGasSnippet ? 'Sembunyikan Kode GAS' : 'Lihat Kode Endpoint GAS'}
-            </button>
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="url"
-              value={settings.gasWebAppUrl}
-              onChange={(e) => onUpdatePengaturan({ gasWebAppUrl: e.target.value })}
-              placeholder="https://script.google.com/macros/s/.../exec"
-              className="flex-1 px-3 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] text-[#FAF2F5] placeholder:text-[#9C7683] font-mono text-xs focus:outline-none focus:border-[#C81E4B]"
-            />
-            <button
-              type="button"
-              onClick={() => onSyncGas(settings.gasWebAppUrl)}
-              className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold whitespace-nowrap"
-            >
-              Tarik Data Sheets
-            </button>
-          </div>
-
-          {showGasSnippet && (
-            <div className="rounded-lg bg-[#12060A] border border-[#3D1A26] text-[#F8EEF1] p-4 space-y-2">
-              <div className="flex items-center justify-between text-xs text-[#B894A1]">
-                <span>Tambahkan ke Code.gs agar bisa diakses dari Vercel via fetch:</span>
+              <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
                 <button
                   type="button"
-                  onClick={async () => {
-                    await copyJSONToClipboard(GAS_BRIDGE_SNIPPET);
-                    onNotify('Kode doGet GAS disalin.', 'success');
-                  }}
-                  className="inline-flex items-center gap-1 text-rose-300 hover:underline"
+                  onClick={() => void fetchManagedUsers()}
+                  disabled={loadingUsers}
+                  title="Muat ulang daftar akun"
+                  className="p-2 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-[#DFC7CF] hover:text-white disabled:opacity-60 transition-colors"
                 >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Salin</span>
+                  <RefreshCw className={`w-4 h-4 ${loadingUsers ? 'animate-spin' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetCreateUserForm();
+                    setCreateUserModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold whitespace-nowrap"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>Buat Akun Pengelola Data</span>
                 </button>
               </div>
-              <pre className="text-xs font-mono overflow-x-auto leading-relaxed">
-                {GAS_BRIDGE_SNIPPET}
-              </pre>
             </div>
-          )}
-        </div>
+
+            {usersError && (
+              <div className="rounded-lg border border-rose-700/50 bg-[#2E0A12] px-3.5 py-2.5 text-xs text-rose-200">
+                {usersError}
+              </div>
+            )}
+
+            {loadingUsers && managedUsers.length === 0 ? (
+              <div className="space-y-2.5">
+                <div className="h-14 rounded-xl bg-[#16070C] animate-pulse" />
+                <div className="h-14 rounded-xl bg-[#16070C] animate-pulse" />
+              </div>
+            ) : managedUsers.length === 0 ? (
+              <div className="rounded-xl border border-[#3D1A26] bg-[#16070C] p-6 text-center space-y-2">
+                <p className="text-xs text-[#B894A1]">
+                  Belum ada akun Pengelola Data terdaftar di database.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[#331520] rounded-xl border border-[#3D1A26] bg-[#16070C] overflow-hidden">
+                {managedUsers.map((u) => {
+                  const isSelf =
+                    (authUser?.id && u.id === authUser.id) ||
+                    u.username.toLowerCase() === authUser?.username.toLowerCase();
+                  const isTargetAdmin = u.accountType === 'admin_utama';
+                  const isConfirmingDelete = confirmDeleteUserId === u.id;
+
+                  return (
+                    <div
+                      key={u.id}
+                      className="p-4 flex flex-col gap-3 hover:bg-[#1E0910] transition-colors"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-sm text-white truncate">
+                              {u.username}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${
+                                isTargetAdmin
+                                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                                  : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                              }`}
+                            >
+                              {isTargetAdmin ? 'Admin Utama' : u.role || 'Pengelola Data'}
+                            </span>
+                            {isSelf && (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#361320] text-rose-200">
+                                Akun Aktif Anda
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-[#B894A1] truncate">{u.email}</div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditManagedUserModal(u)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#4E2231] bg-[#220B13] hover:bg-[#361320] text-xs font-medium text-[#FAF2F5] transition-colors"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span>Atur Akses</span>
+                          </button>
+
+                          {!isSelf &&
+                            (isConfirmingDelete ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={savingManagedUser}
+                                  onClick={() => void handleDeleteManagedUser(u.id)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-xs font-semibold"
+                                >
+                                  Yakin Hapus
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteUserId(null)}
+                                  className="px-2 py-1.5 rounded-lg border border-[#4E2231] text-xs text-[#DFC7CF] hover:text-white"
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteUserId(u.id)}
+                                title={`Hapus akun ${u.username}`}
+                                aria-label={`Hapus akun ${u.username}`}
+                                className="p-1.5 rounded-lg border border-rose-900/70 bg-[#1B080F] hover:bg-rose-950/60 text-rose-400 transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            ))}
+                        </div>
+                      </div>
+
+                      {/* Baris Kontrol Cepat Hak Akses */}
+                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+                        <span className="text-[#9C7683] mr-1">Hak Akses:</span>
+                        {isTargetAdmin ? (
+                          <span className="text-emerald-400 font-medium">
+                            Akses Penuh (Tambah, Edit, Hapus Data, Pengaturan &amp; Kelola Akun)
+                          </span>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void handleQuickTogglePermission(u, 'canCreate')}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-medium transition-colors ${
+                                u.permissions.canCreate
+                                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25'
+                                  : 'bg-[#1F0B12] border-[#3D1A26] text-[#9C7683] hover:text-white'
+                              }`}
+                            >
+                              <span>
+                                {u.permissions.canCreate ? '✓ Tambah Data' : '✕ Tambah Dibatasi'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleQuickTogglePermission(u, 'canEdit')}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-medium transition-colors ${
+                                u.permissions.canEdit
+                                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25'
+                                  : 'bg-rose-950/50 border-rose-800/50 text-rose-300 hover:bg-rose-900/50'
+                              }`}
+                            >
+                              <span>
+                                {u.permissions.canEdit ? '✓ Edit Data' : '✕ Edit Dibatasi'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleQuickTogglePermission(u, 'canDelete')}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-medium transition-colors ${
+                                u.permissions.canDelete
+                                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25'
+                                  : 'bg-rose-950/50 border-rose-800/50 text-rose-300 hover:bg-rose-900/50'
+                              }`}
+                            >
+                              <span>
+                                {u.permissions.canDelete ? '✓ Hapus Data' : '✕ Hapus Dibatasi'}
+                              </span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Modal Buat Akun Pengelola Data */}
+            <Modal
+              isOpen={createUserModalOpen}
+              title="Buat Akun Pengelola Data Baru"
+              onClose={() => setCreateUserModalOpen(false)}
+              maxWidthClass="max-w-lg"
+            >
+              <form onSubmit={handleCreateManagedUser} className="space-y-4 text-sm">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                      Username <span className="text-rose-400">*</span>
+                    </label>
+                    <input
+                      required
+                      type="text"
+                      value={newUserUsername}
+                      onChange={(e) => setNewUserUsername(e.target.value)}
+                      placeholder="Contoh: operator_data"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                      Email <span className="text-rose-400">*</span>
+                    </label>
+                    <input
+                      required
+                      type="email"
+                      value={newUserEmail}
+                      onChange={(e) => setNewUserEmail(e.target.value)}
+                      placeholder="operator@gugusdepan.id"
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                      Tipe Akun
+                    </label>
+                    <select
+                      value={newUserType}
+                      onChange={(e) => {
+                        const val = e.target.value as AccountType;
+                        setNewUserType(val);
+                        setNewUserRole(val === 'admin_utama' ? 'Admin Utama' : 'Pengelola Data');
+                      }}
+                      className={inputClass}
+                    >
+                      <option value="pengelola_data">Pengelola Data (Akses Terbatas)</option>
+                      <option value="admin_utama">Admin Utama (Akses Penuh)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                      Label Peran / Jabatan
+                    </label>
+                    <input
+                      type="text"
+                      value={newUserRole}
+                      onChange={(e) => setNewUserRole(e.target.value)}
+                      placeholder="Pengelola Data"
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                    Kata Sandi Awal <span className="text-rose-400">*</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      required
+                      minLength={6}
+                      type={showNewUserPass ? 'text' : 'password'}
+                      value={newUserPassword}
+                      onChange={(e) => setNewUserPassword(e.target.value)}
+                      placeholder="Minimal 6 karakter"
+                      className={`${inputClass} pr-10`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewUserPass((prev) => !prev)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#9C7683] hover:text-white"
+                      aria-label={showNewUserPass ? 'Sembunyikan sandi' : 'Lihat sandi'}
+                    >
+                      {showNewUserPass ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {newUserType === 'pengelola_data' ? (
+                  <div className="rounded-xl border border-[#3D1A26] bg-[#14050A] p-4 space-y-3">
+                    <div>
+                      <div className="text-xs font-semibold text-white">
+                        Batasan Hak Akses Pengelola Data
+                      </div>
+                      <p className="text-[11px] text-[#B894A1] mt-0.5">
+                        Secara bawaan, fitur Edit Data dan Hapus Data dibatasi agar data induk
+                        tetap aman.
+                      </p>
+                    </div>
+
+                    <label className="flex items-center justify-between gap-3 cursor-pointer">
+                      <div>
+                        <div className="text-xs font-medium text-[#FAF2F5]">
+                          Izinkan Tambah Data Baru
+                        </div>
+                        <div className="text-[11px] text-[#9C7683]">
+                          Dapat menginput anggota, pengurus, inventaris, dan agenda baru
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={newUserPerms.canCreate}
+                        onChange={(e) =>
+                          setNewUserPerms((p) => ({ ...p, canCreate: e.target.checked }))
+                        }
+                        className="w-4 h-4 accent-[#800020]"
+                      />
+                    </label>
+
+                    <label className="flex items-center justify-between gap-3 cursor-pointer">
+                      <div>
+                        <div className="text-xs font-medium text-[#FAF2F5]">
+                          Izinkan Edit Data
+                        </div>
+                        <div className="text-[11px] text-[#9C7683]">
+                          Jika nonaktif, tombol Edit dan ubah foto KTA disembunyikan
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={newUserPerms.canEdit}
+                        onChange={(e) =>
+                          setNewUserPerms((p) => ({ ...p, canEdit: e.target.checked }))
+                        }
+                        className="w-4 h-4 accent-[#800020]"
+                      />
+                    </label>
+
+                    <label className="flex items-center justify-between gap-3 cursor-pointer">
+                      <div>
+                        <div className="text-xs font-medium text-[#FAF2F5]">
+                          Izinkan Hapus Data
+                        </div>
+                        <div className="text-[11px] text-[#9C7683]">
+                          Jika nonaktif, tombol Hapus pada semua tabel data dinonaktifkan
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={newUserPerms.canDelete}
+                        onChange={(e) =>
+                          setNewUserPerms((p) => ({ ...p, canDelete: e.target.checked }))
+                        }
+                        className="w-4 h-4 accent-[#800020]"
+                      />
+                    </label>
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+                    Akun <strong>Admin Utama</strong> memiliki akses penuh termasuk mengubah
+                    pengaturan sistem dan mengelola akun pengguna lainnya.
+                  </div>
+                )}
+
+                <div className="pt-2 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCreateUserModalOpen(false)}
+                    className="px-4 py-2 rounded-lg border border-[#4E2231] text-[#DFC7CF] hover:bg-[#2C101A] font-medium"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingManagedUser}
+                    className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] disabled:opacity-60 text-white font-semibold"
+                  >
+                    {savingManagedUser ? 'Menyimpan...' : 'Buat Akun'}
+                  </button>
+                </div>
+              </form>
+            </Modal>
+
+            {/* Modal Edit Hak Akses & Sandi Akun */}
+            <Modal
+              isOpen={Boolean(editingManagedUser)}
+              title={`Atur Hak Akses — ${editingManagedUser?.username ?? ''}`}
+              onClose={() => setEditingManagedUser(null)}
+              maxWidthClass="max-w-lg"
+            >
+              {editingManagedUser && (
+                <form onSubmit={handleUpdateManagedUser} className="space-y-4 text-sm">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                        Email Akun
+                      </label>
+                      <input
+                        required
+                        type="email"
+                        value={editUserEmail}
+                        onChange={(e) => setEditUserEmail(e.target.value)}
+                        className={inputClass}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                        Label Peran / Jabatan
+                      </label>
+                      <input
+                        type="text"
+                        value={editUserRole}
+                        onChange={(e) => setEditUserRole(e.target.value)}
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                      Tipe Akun
+                    </label>
+                    <select
+                      value={editUserType}
+                      disabled={
+                        (authUser?.id && editingManagedUser.id === authUser.id) ||
+                        editingManagedUser.username.toLowerCase() ===
+                          authUser?.username.toLowerCase()
+                      }
+                      onChange={(e) => setEditUserType(e.target.value as AccountType)}
+                      className={inputClass}
+                    >
+                      <option value="pengelola_data">Pengelola Data (Akses Terbatas)</option>
+                      <option value="admin_utama">Admin Utama (Akses Penuh)</option>
+                    </select>
+                  </div>
+
+                  {editUserType === 'pengelola_data' && (
+                    <div className="rounded-xl border border-[#3D1A26] bg-[#14050A] p-4 space-y-3">
+                      <div className="text-xs font-semibold text-white">
+                        Izin Operasi Data
+                      </div>
+                      <label className="flex items-center justify-between gap-3 cursor-pointer">
+                        <span className="text-xs text-[#FAF2F5]">Izinkan Tambah Data Baru</span>
+                        <input
+                          type="checkbox"
+                          checked={editUserPerms.canCreate}
+                          onChange={(e) =>
+                            setEditUserPerms((p) => ({ ...p, canCreate: e.target.checked }))
+                          }
+                          className="w-4 h-4 accent-[#800020]"
+                        />
+                      </label>
+                      <label className="flex items-center justify-between gap-3 cursor-pointer">
+                        <span className="text-xs text-[#FAF2F5]">Izinkan Edit Data</span>
+                        <input
+                          type="checkbox"
+                          checked={editUserPerms.canEdit}
+                          onChange={(e) =>
+                            setEditUserPerms((p) => ({ ...p, canEdit: e.target.checked }))
+                          }
+                          className="w-4 h-4 accent-[#800020]"
+                        />
+                      </label>
+                      <label className="flex items-center justify-between gap-3 cursor-pointer">
+                        <span className="text-xs text-[#FAF2F5]">Izinkan Hapus Data</span>
+                        <input
+                          type="checkbox"
+                          checked={editUserPerms.canDelete}
+                          onChange={(e) =>
+                            setEditUserPerms((p) => ({ ...p, canDelete: e.target.checked }))
+                          }
+                          className="w-4 h-4 accent-[#800020]"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                      Atur Ulang Kata Sandi (Opsional)
+                    </label>
+                    <input
+                      type="password"
+                      minLength={6}
+                      value={editUserNewPassword}
+                      onChange={(e) => setEditUserNewPassword(e.target.value)}
+                      placeholder="Kosongkan jika tidak mengubah kata sandi"
+                      className={inputClass}
+                    />
+                  </div>
+
+                  <div className="pt-2 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingManagedUser(null)}
+                      className="px-4 py-2 rounded-lg border border-[#4E2231] text-[#DFC7CF] hover:bg-[#2C101A] font-medium"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingManagedUser}
+                      className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] disabled:opacity-60 text-white font-semibold"
+                    >
+                      {savingManagedUser ? 'Menyimpan...' : 'Simpan Perubahan'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </Modal>
+          </div>
+        )}
+
+        {isAdminUtama ? (
+          <>
+            <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 space-y-5">
+              <div>
+                <h2 className="font-semibold text-white">
+                  Identitas Gugus Depan &amp; Modul Agenda
+                </h2>
+                <p className="text-xs text-[#B894A1] mt-0.5">
+                  Seluruh perubahan disimpan dan disinkronkan secara real-time ke Firebase Cloud
+                  Firestore (project <span className="font-mono text-white">siramya</span>) di
+                  semua perangkat.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                <div>
+                  <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                    Nama Gugus Depan
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.namaGugusDepan}
+                    onChange={(e) => onUpdatePengaturan({ namaGugusDepan: e.target.value })}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                    Template Kartu Peserta
+                  </label>
+                  <select
+                    value={settings.templateKartu}
+                    onChange={(e) =>
+                      onUpdatePengaturan({
+                        templateKartu: e.target.value as PengaturanAgenda['templateKartu'],
+                      })
+                    }
+                    className={inputClass}
+                  >
+                    <option value="Cokelat Klasik Pramuka">Cokelat Klasik Pramuka</option>
+                    <option value="Krem Eksekutif">Krem Eksekutif</option>
+                    <option value="Putih Minimalis">Putih Minimalis</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                    Nama Admin / Pembina
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.namaAdmin}
+                    onChange={(e) => onUpdatePengaturan({ namaAdmin: e.target.value })}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                    Jabatan Admin
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.jabatanAdmin}
+                    onChange={(e) => onUpdatePengaturan({ jabatanAdmin: e.target.value })}
+                    className={inputClass}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                    Email Admin Pengirim (Atas Nama Pengiriman Undangan)
+                  </label>
+                  <input
+                    type="email"
+                    value={settings.emailAdmin ?? authAccountEmail}
+                    onChange={(e) => onUpdatePengaturan({ emailAdmin: e.target.value })}
+                    placeholder={authAccountEmail || 'admin@gugusdepan.sch.id'}
+                    className={inputClass}
+                  />
+                  <p className="text-[11px] text-[#9C7683] mt-1">
+                    Digunakan sebagai identitas pengirim &amp; alamat balasan (Reply-To) saat
+                    mengirim undangan email kepada Anggota dan Pembina.
+                  </p>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-[#331520] space-y-3">
+                <label className="flex items-center justify-between gap-4 cursor-pointer">
+                  <div>
+                    <div className="text-sm font-medium text-[#FAF2F5]">
+                      Otomatisasi Kode QR Peserta
+                    </div>
+                    <div className="text-xs text-[#B894A1]">
+                      Buat kode QR &amp; identitas peserta otomatis saat mendaftar
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.autoGenerateQR}
+                    onChange={(e) => onUpdatePengaturan({ autoGenerateQR: e.target.checked })}
+                    className="w-4 h-4 accent-[#800020]"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-4 cursor-pointer">
+                  <div>
+                    <div className="text-sm font-medium text-[#FAF2F5]">
+                      Wajib Validasi NTA Aktif
+                    </div>
+                    <div className="text-xs text-[#B894A1]">
+                      Mengharuskan input NTA saat pendaftaran peserta
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.wajibVerifikasiNTA}
+                    onChange={(e) => onUpdatePengaturan({ wajibVerifikasiNTA: e.target.checked })}
+                    className="w-4 h-4 accent-[#800020]"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-semibold text-white">
+                    Sinkronisasi Google Apps Script (Opsional)
+                  </h2>
+                  <p className="text-xs text-[#B894A1] mt-0.5">
+                    Tempel URL Web App Google Apps Script jika ingin menarik data langsung dari
+                    Google Sheets ke Vercel.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowGasSnippet((v) => !v)}
+                  className="text-xs font-medium text-rose-300 hover:underline"
+                >
+                  {showGasSnippet ? 'Sembunyikan Kode GAS' : 'Lihat Kode Endpoint GAS'}
+                </button>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={settings.gasWebAppUrl}
+                  onChange={(e) => onUpdatePengaturan({ gasWebAppUrl: e.target.value })}
+                  placeholder="https://script.google.com/macros/s/.../exec"
+                  className="flex-1 px-3 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] text-[#FAF2F5] placeholder:text-[#9C7683] font-mono text-xs focus:outline-none focus:border-[#C81E4B]"
+                />
+                <button
+                  type="button"
+                  onClick={() => onSyncGas(settings.gasWebAppUrl)}
+                  className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold whitespace-nowrap"
+                >
+                  Tarik Data Sheets
+                </button>
+              </div>
+
+              {showGasSnippet && (
+                <div className="rounded-lg bg-[#12060A] border border-[#3D1A26] text-[#F8EEF1] p-4 space-y-2">
+                  <div className="flex items-center justify-between text-xs text-[#B894A1]">
+                    <span>Tambahkan ke Code.gs agar bisa diakses dari Vercel via fetch:</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await copyJSONToClipboard(GAS_BRIDGE_SNIPPET);
+                        onNotify('Kode doGet GAS disalin.', 'success');
+                      }}
+                      className="inline-flex items-center gap-1 text-rose-300 hover:underline"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Salin</span>
+                    </button>
+                  </div>
+                  <pre className="text-xs font-mono overflow-x-auto leading-relaxed">
+                    {GAS_BRIDGE_SNIPPET}
+                  </pre>
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-5 flex items-start gap-3">
+            <Lock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div className="space-y-1 text-xs">
+              <div className="font-semibold text-white">
+                Pengaturan Sistem &amp; Manajemen Akun Dikunci
+              </div>
+              <p className="text-[#B894A1]">
+                Konfigurasi identitas gugus depan, sinkronisasi endpoint, pemulihan database, serta
+                pembuatan akun hanya dapat diakses oleh Admin Utama.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Akun Login & Keamanan */}
         {authUser && onUpdateAuthAccount && (
@@ -1084,14 +1962,16 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                   <KeyRound className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="font-semibold text-white">Akun Masuk &amp; Keamanan</h2>
+                  <h2 className="font-semibold text-white">Akun Masuk &amp; Keamanan Saya</h2>
                   <p className="text-xs text-[#B894A1]">
-                    Ubah username, alamat email, atau kata sandi masuk dashboard SIPRAMYA.
+                    {isAdminUtama
+                      ? 'Ubah username, alamat email, atau kata sandi masuk dashboard SIPRAMYA.'
+                      : 'Ubah kata sandi akun Pengelola Data Anda. Username & email dikelola oleh Admin Utama.'}
                   </p>
                 </div>
               </div>
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-                <ShieldCheck className="w-3.5 h-3.5" />
+                <Shield className="w-3.5 h-3.5" />
                 <span>{authUser.username}</span>
               </span>
             </div>
@@ -1100,9 +1980,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               <div className="rounded-lg border border-[#3D1A26] bg-[#16070C] p-3.5 text-xs text-[#DFC7CF]">
                 Anda sedang masuk menggunakan kredensial Environment Variables (
                 <code className="font-mono">ADMIN_USERNAME</code> /{' '}
-                <code className="font-mono">ADMIN_PASSCODE</code>). Gunakan tab Daftar untuk
-                membuat akun berbasis email OTP jika ingin mengelola kredensial langsung di
-                aplikasi.
+                <code className="font-mono">ADMIN_PASSCODE</code>). Anda dapat membuat akun Admin
+                Utama atau Pengelola Data pada panel Manajemen Akses di atas.
               </div>
             ) : (
               <form
@@ -1123,8 +2002,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                   setSavingAccount(true);
                   const res = await onUpdateAuthAccount({
                     currentPassword,
-                    newUsername: accountUsername.trim() || undefined,
-                    newEmail: accountEmail.trim() || undefined,
+                    newUsername: isAdminUtama ? accountUsername.trim() || undefined : undefined,
+                    newEmail: isAdminUtama ? accountEmail.trim() || undefined : undefined,
                     newPassword: newPassword || undefined,
                   });
                   setSavingAccount(false);
@@ -1140,39 +2019,48 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 className="space-y-4 text-sm"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {isAdminUtama && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                          Username Baru
+                        </label>
+                        <input
+                          type="text"
+                          value={accountUsername}
+                          onChange={(e) => setAccountUsername(e.target.value)}
+                          placeholder={authUser.username}
+                          className={inputClass}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                          Email Baru
+                        </label>
+                        <input
+                          type="email"
+                          value={accountEmail}
+                          onChange={(e) => setAccountEmail(e.target.value)}
+                          placeholder={authUser.email}
+                          className={inputClass}
+                        />
+                      </div>
+                    </>
+                  )}
                   <div>
                     <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
-                      Username Baru
-                    </label>
-                    <input
-                      type="text"
-                      value={accountUsername}
-                      onChange={(e) => setAccountUsername(e.target.value)}
-                      placeholder={authUser.username}
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
-                      Email Baru
-                    </label>
-                    <input
-                      type="email"
-                      value={accountEmail}
-                      onChange={(e) => setAccountEmail(e.target.value)}
-                      placeholder={authUser.email}
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
-                      Kata Sandi Baru (Opsional)
+                      Kata Sandi Baru {isAdminUtama ? '(Opsional)' : ''}
                     </label>
                     <input
                       type="password"
+                      required={!isAdminUtama}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Kosongkan jika tidak mengubah sandi"
+                      placeholder={
+                        isAdminUtama
+                          ? 'Kosongkan jika tidak mengubah sandi'
+                          : 'Minimal 6 karakter'
+                      }
                       className={inputClass}
                     />
                   </div>
@@ -1182,6 +2070,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                     </label>
                     <input
                       type="password"
+                      required={!isAdminUtama}
                       value={confirmNewPassword}
                       onChange={(e) => setConfirmNewPassword(e.target.value)}
                       placeholder="Ulangi kata sandi baru"
@@ -1279,8 +2168,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           <div>
             <h2 className="font-semibold text-white">Cadangan &amp; Pemulihan Database (JSON)</h2>
             <p className="text-xs text-[#B894A1] mt-0.5">
-              Unduh seluruh data SIPRAMYA sebagai JSON atau pulihkan cadangan langsung ke Cloud
-              Firestore.
+              {isAdminUtama
+                ? 'Unduh seluruh data SIPRAMYA sebagai JSON atau pulihkan cadangan langsung ke Cloud Firestore.'
+                : 'Unduh cadangan JSON. Fitur pemulihan dan reset template khusus untuk Admin Utama.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1296,49 +2186,67 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               <span>Unduh Backup JSON</span>
             </button>
 
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                const reader = new FileReader();
-                reader.onload = () => {
-                  if (typeof reader.result === 'string') {
-                    onImportBackup(reader.result);
-                  }
-                };
-                reader.readAsText(file);
-                e.target.value = '';
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-xs font-semibold text-[#F8EEF1]"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Pulihkan JSON</span>
-            </button>
+            {isAdminUtama && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result === 'string') {
+                        onImportBackup(reader.result);
+                      }
+                    };
+                    reader.readAsText(file);
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-xs font-semibold text-[#F8EEF1]"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Pulihkan JSON</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (
-                  window.confirm(
-                    'Muat ulang data template awal ke Cloud Firestore? Tindakan ini akan menimpa koleksi Firestore saat ini dengan data template.'
-                  )
-                ) {
-                  onResetSeed();
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-900/70 text-rose-400 hover:bg-rose-950/60 text-xs font-semibold"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Muat Template Awal</span>
-            </button>
+                {confirmResetSeed ? (
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmResetSeed(false);
+                        onResetSeed();
+                      }}
+                      className="px-3 py-2 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-xs font-semibold"
+                    >
+                      Konfirmasi Reset
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetSeed(false)}
+                      className="px-3 py-2 rounded-lg border border-[#4E2231] text-[#DFC7CF] hover:text-white text-xs font-medium"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetSeed(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-900/70 text-rose-400 hover:bg-rose-950/60 text-xs font-semibold"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Muat Template Awal</span>
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -1394,14 +2302,16 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             <Send className="w-4 h-4" />
             <span>Buat Undangan</span>
           </button>
-          <button
-            type="button"
-            onClick={openCreateAcara}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs sm:text-sm font-semibold whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Buat Agenda</span>
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={openCreateAcara}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs sm:text-sm font-semibold whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Buat Agenda</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1463,24 +2373,28 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                   >
                     <MessageCircle className="w-4 h-4" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => openEditAcara(ev)}
-                    title="Edit Agenda"
-                    aria-label={`Edit ${ev.nama}`}
-                    className="p-1.5 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-[#DFC7CF] hover:text-white transition-colors"
-                  >
-                    <Pencil className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteAgenda(ev.id)}
-                    title="Hapus Agenda"
-                    aria-label={`Hapus ${ev.nama}`}
-                    className="p-1.5 rounded-lg border border-rose-900/70 bg-[#16070C] hover:bg-rose-950/60 text-rose-400 transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => openEditAcara(ev)}
+                      title="Edit Agenda"
+                      aria-label={`Edit ${ev.nama}`}
+                      className="p-1.5 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-[#DFC7CF] hover:text-white transition-colors"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                  )}
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteAgenda(ev.id)}
+                      title="Hapus Agenda"
+                      aria-label={`Hapus ${ev.nama}`}
+                      className="p-1.5 rounded-lg border border-rose-900/70 bg-[#16070C] hover:bg-rose-950/60 text-rose-400 transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1541,10 +2455,13 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               </label>
               <input
                 type="email"
+                readOnly={!isAdminUtama}
                 value={data.pengaturanAgenda.emailAdmin ?? authAccountEmail}
-                onChange={(e) => onUpdatePengaturan({ emailAdmin: e.target.value })}
+                onChange={(e) => {
+                  if (isAdminUtama) onUpdatePengaturan({ emailAdmin: e.target.value });
+                }}
                 placeholder={authAccountEmail || 'admin@gugusdepan.sch.id'}
-                className={inputClass}
+                className={`${inputClass} ${!isAdminUtama ? 'opacity-70 cursor-not-allowed' : ''}`}
               />
             </div>
           </div>

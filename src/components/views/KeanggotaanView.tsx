@@ -20,7 +20,14 @@ import {
   User,
 } from 'lucide-react';
 import { INDONESIA_PROVINCES } from '../../data/indonesiaRegions';
-import { Anggota, GenderCode, KtaFotoAdjust, SipramukaData, SubmenuId } from '../../types/sipramuka';
+import {
+  Anggota,
+  GenderCode,
+  KtaFotoAdjust,
+  SipramukaData,
+  SubmenuId,
+  UserPermissions,
+} from '../../types/sipramuka';
 import { downloadKartuAnggotaPng } from '../../utils/ktaDownload';
 import { buildKtaQrUrl } from '../../utils/ktaQrUtils';
 import { KartuAnggotaVirtual } from '../KartuAnggotaVirtual';
@@ -30,6 +37,7 @@ import { Modal } from '../Modal';
 interface KeanggotaanViewProps {
   activeSubmenu: SubmenuId;
   data: SipramukaData;
+  permissions?: UserPermissions;
   onAddAnggota: (payload: Omit<Anggota, 'id'>) => void;
   onUpdateAnggota: (id: number, updates: Partial<Anggota>) => void;
   onDeleteAnggota: (id: number) => void;
@@ -650,12 +658,14 @@ const AnggotaForm: React.FC<AnggotaFormProps> = ({
 
 export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
   data,
+  permissions = { canCreate: true, canEdit: true, canDelete: true },
   onAddAnggota,
   onUpdateAnggota,
   onDeleteAnggota,
   onNotify,
   onPreviewQrScan,
 }) => {
+  const { canCreate, canEdit, canDelete } = permissions;
   const [search, setSearch] = useState('');
   const [genderFilter, setGenderFilter] = useState<'Semua' | GenderCode>('Semua');
   const [ambalanFilter, setAmbalanFilter] = useState<string>('Semua');
@@ -782,27 +792,31 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
           </select>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Tambah Anggota</span>
-        </button>
+        {canCreate && (
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tambah Anggota</span>
+          </button>
+        )}
       </div>
 
       <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] overflow-hidden">
         {filteredAnggota.length === 0 ? (
           <div className="p-10 text-center space-y-3">
             <p className="text-sm text-[#B894A1]">Tidak ada data anggota yang sesuai pencarian.</p>
-            <button
-              type="button"
-              onClick={openCreate}
-              className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold"
-            >
-              Daftarkan Anggota Baru
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={openCreate}
+                className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold"
+              >
+                Daftarkan Anggota Baru
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -879,24 +893,28 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
                         >
                           <Eye className="w-4 h-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => openEdit(a)}
-                          title="Edit Anggota"
-                          aria-label={`Edit ${a.nama}`}
-                          className="p-1.5 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-[#DFC7CF] hover:text-white transition-colors"
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteAnggota(a.id)}
-                          title="Hapus Anggota"
-                          aria-label={`Hapus ${a.nama}`}
-                          className="p-1.5 rounded-lg border border-rose-900/70 bg-[#16070C] hover:bg-rose-950/60 text-rose-400 transition-colors"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => openEdit(a)}
+                            title="Edit Anggota"
+                            aria-label={`Edit ${a.nama}`}
+                            className="p-1.5 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-[#DFC7CF] hover:text-white transition-colors"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteAnggota(a.id)}
+                            title="Hapus Anggota"
+                            aria-label={`Hapus ${a.nama}`}
+                            className="p-1.5 rounded-lg border border-rose-900/70 bg-[#16070C] hover:bg-rose-950/60 text-rose-400 transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -1080,30 +1098,32 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
                           )}
                         </div>
 
-                        <div className="grid grid-cols-3 gap-2 no-print">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!viewingAnggota.foto) {
-                                onNotify(
-                                  'Unggah foto anggota terlebih dahulu untuk menggeser foto KTA.',
-                                  'info'
-                                );
-                                return;
-                              }
-                              setIsEditingKtaPhoto((prev) => !prev);
-                            }}
-                            className={`inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg border text-[11px] font-medium transition-colors ${
-                              isEditingKtaPhoto
-                                ? 'border-rose-400/70 bg-gradient-to-r from-[#800020] to-[#4C0519] text-white'
-                                : 'border-[#4E2231] bg-[#2A1019] hover:bg-[#361320] text-white'
-                            }`}
-                          >
-                            <Move className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">
-                              {isEditingKtaPhoto ? 'Selesai' : 'Edit Foto'}
-                            </span>
-                          </button>
+                        <div className={`grid ${canEdit ? 'grid-cols-3' : 'grid-cols-2'} gap-2 no-print`}>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!viewingAnggota.foto) {
+                                  onNotify(
+                                    'Unggah foto anggota terlebih dahulu untuk menggeser foto KTA.',
+                                    'info'
+                                  );
+                                  return;
+                                }
+                                setIsEditingKtaPhoto((prev) => !prev);
+                              }}
+                              className={`inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg border text-[11px] font-medium transition-colors ${
+                                isEditingKtaPhoto
+                                  ? 'border-rose-400/70 bg-gradient-to-r from-[#800020] to-[#4C0519] text-white'
+                                  : 'border-[#4E2231] bg-[#2A1019] hover:bg-[#361320] text-white'
+                              }`}
+                            >
+                              <Move className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">
+                                {isEditingKtaPhoto ? 'Selesai' : 'Edit Foto'}
+                              </span>
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -1341,20 +1361,22 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
                             </div>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const target = viewingAnggota;
-                              setIsEditingKtaPhoto(false);
-                              setCopiedNta(false);
-                              setViewingAnggota(null);
-                              openEdit(target);
-                            }}
-                            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#4E2231] bg-[#2A1019] hover:bg-[#361320] text-xs font-medium text-white transition-colors shrink-0 no-print"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                            <span>Edit Anggota</span>
-                          </button>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const target = viewingAnggota;
+                                setIsEditingKtaPhoto(false);
+                                setCopiedNta(false);
+                                setViewingAnggota(null);
+                                openEdit(target);
+                              }}
+                              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#4E2231] bg-[#2A1019] hover:bg-[#361320] text-xs font-medium text-white transition-colors shrink-0 no-print"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Edit Anggota</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>

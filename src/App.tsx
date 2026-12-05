@@ -10,15 +10,17 @@ import { KtaInfoPopupModal } from './components/KtaInfoPopupModal';
 import { PusatBantuanModal } from './components/PusatBantuanModal';
 import { Sidebar } from './components/Sidebar';
 import { ToastContainer } from './components/ToastContainer';
+import { AdministrasiView } from './components/views/AdministrasiView';
 import { AgendaView, UpdateAuthAccountPayload } from './components/views/AgendaView';
 import { DashboardView } from './components/views/DashboardView';
 import { InventarisView } from './components/views/InventarisView';
-import { KarierView } from './components/views/KarierView';
 import { KeanggotaanView } from './components/views/KeanggotaanView';
 import { KepengurusanView } from './components/views/KepengurusanView';
 import { AuthSession, LoginView } from './components/views/LoginView';
+import { OrganisasiView } from './components/views/OrganisasiView';
+import { PengembanganView } from './components/views/PengembanganView';
 import { useSipramukaStore } from './store/useSipramukaStore';
-import { CheckInResult, MenuId, SubmenuId } from './types/sipramuka';
+import { AccountType, CheckInResult, MenuId, SubmenuId, UserPermissions } from './types/sipramuka';
 import { findKtaProfileByCode, parseQrCodePayload } from './utils/ktaQrUtils';
 
 export default function App() {
@@ -39,12 +41,18 @@ export default function App() {
     addOrganisasi,
     updateOrganisasi,
     deleteOrganisasi,
+    addPasbaraAngkatan,
+    updatePasbaraAngkatan,
+    deletePasbaraAngkatan,
     addAnggota,
     updateAnggota,
     deleteAnggota,
     addPartisipanKarier,
     updatePartisipanKarier,
     deletePartisipanKarier,
+    addDiklat,
+    updateDiklat,
+    deleteDiklat,
     addInventaris,
     updateInventaris,
     inspectInventaris,
@@ -56,6 +64,15 @@ export default function App() {
     deleteAgenda,
     addPesertaAgenda,
     deletePesertaAgenda,
+    addSurat,
+    updateSurat,
+    deleteSurat,
+    addDokumenKegiatan,
+    updateDokumenKegiatan,
+    deleteDokumenKegiatan,
+    addNotulensi,
+    updateNotulensi,
+    deleteNotulensi,
     checkInByTicketCode,
     undoCheckIn,
     updatePengaturan,
@@ -84,10 +101,13 @@ export default function App() {
   const [expandedMenus, setExpandedMenus] = useState<Record<MenuId, boolean>>({
     dashboard: false,
     kepengurusan: true,
+    organisasi: true,
     keanggotaan: true,
-    karier: true,
+    pengembangan: true,
     inventaris: false,
     agenda: false,
+    administrasi: true,
+    karier: true,
   });
 
   const openKtaPopup = useCallback((rawCode: string, scannedAt?: string) => {
@@ -219,7 +239,15 @@ export default function App() {
         const json = (await res.json().catch(() => ({}))) as {
           ok?: boolean;
           token?: string;
-          user?: { username: string; email: string; role: string; isEnvAdmin?: boolean };
+          user?: {
+            id?: string;
+            username: string;
+            email: string;
+            role: string;
+            accountType?: AccountType;
+            permissions?: UserPermissions;
+            isEnvAdmin?: boolean;
+          };
           error?: string;
         };
 
@@ -227,11 +255,25 @@ export default function App() {
           return { ok: false, error: json.error || 'Gagal memperbarui akun.' };
         }
 
+        const resolvedAccountType: AccountType =
+          json.user.accountType === 'pengelola_data' ? 'pengelola_data' : 'admin_utama';
+        const resolvedPermissions: UserPermissions =
+          resolvedAccountType === 'admin_utama'
+            ? { canCreate: true, canEdit: true, canDelete: true }
+            : {
+                canCreate: Boolean(json.user.permissions?.canCreate),
+                canEdit: Boolean(json.user.permissions?.canEdit),
+                canDelete: Boolean(json.user.permissions?.canDelete),
+              };
+
         setAuthSession({
+          id: json.user.id,
           token: json.token,
           username: json.user.username,
           email: json.user.email,
           role: json.user.role,
+          accountType: resolvedAccountType,
+          permissions: resolvedPermissions,
           isEnvAdmin: json.user.isEnvAdmin,
         });
         return { ok: true };
@@ -240,6 +282,437 @@ export default function App() {
       }
     },
     [authSession]
+  );
+
+  // Sync latest role & permissions from server when navigating or focusing window
+  useEffect(() => {
+    if (!authSession?.token) return;
+    let cancelled = false;
+
+    const refreshSession = async () => {
+      try {
+        const res = await fetch('/api/auth/session', {
+          headers: { Authorization: `Bearer ${authSession.token}` },
+        });
+        if (cancelled) return;
+        if (res.status === 401) {
+          setAuthSession(null);
+          addToast('Sesi akun berakhir atau telah dihapus oleh Admin Utama.', 'error');
+          return;
+        }
+        if (!res.ok) return;
+        const json = (await res.json().catch(() => ({}))) as {
+          authenticated?: boolean;
+          user?: {
+            id?: string;
+            username: string;
+            email: string;
+            role: string;
+            accountType?: AccountType;
+            permissions?: UserPermissions;
+            isEnvAdmin?: boolean;
+          };
+        };
+        if (cancelled || !json.authenticated || !json.user) return;
+        const nextType: AccountType =
+          json.user.accountType === 'pengelola_data' ? 'pengelola_data' : 'admin_utama';
+        const nextPerms: UserPermissions =
+          nextType === 'admin_utama'
+            ? { canCreate: true, canEdit: true, canDelete: true }
+            : {
+                canCreate: Boolean(json.user.permissions?.canCreate),
+                canEdit: Boolean(json.user.permissions?.canEdit),
+                canDelete: Boolean(json.user.permissions?.canDelete),
+              };
+        setAuthSession((prev) => {
+          if (!prev) return prev;
+          const unchanged =
+            prev.username === json.user!.username &&
+            prev.email === json.user!.email &&
+            prev.role === json.user!.role &&
+            prev.accountType === nextType &&
+            prev.permissions.canCreate === nextPerms.canCreate &&
+            prev.permissions.canEdit === nextPerms.canEdit &&
+            prev.permissions.canDelete === nextPerms.canDelete;
+          if (unchanged) return prev;
+          return {
+            ...prev,
+            id: json.user!.id ?? prev.id,
+            username: json.user!.username,
+            email: json.user!.email,
+            role: json.user!.role,
+            accountType: nextType,
+            permissions: nextPerms,
+          };
+        });
+      } catch {
+        // Ignore transient offline errors
+      }
+    };
+
+    void refreshSession();
+    window.addEventListener('focus', refreshSession);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', refreshSession);
+    };
+  }, [authSession?.token, activeMenu, activeSubmenu, addToast]);
+
+  const isAdminUtama = authSession?.accountType !== 'pengelola_data';
+  const activePermissions: UserPermissions = useMemo(() => {
+    if (!authSession || authSession.accountType !== 'pengelola_data') {
+      return { canCreate: true, canEdit: true, canDelete: true };
+    }
+    return {
+      canCreate: Boolean(authSession.permissions?.canCreate),
+      canEdit: Boolean(authSession.permissions?.canEdit),
+      canDelete: Boolean(authSession.permissions?.canDelete),
+    };
+  }, [authSession]);
+
+  const denyPermission = useCallback(
+    (actionLabel: string) => {
+      addToast(`Akses dibatasi: akun Pengelola Data tidak diizinkan untuk ${actionLabel}.`, 'error');
+    },
+    [addToast]
+  );
+
+  const guardedAddPengurus = useCallback(
+    (payload: Parameters<typeof addPengurus>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('menambah data pengurus');
+      addPengurus(payload);
+    },
+    [activePermissions.canCreate, addPengurus, denyPermission]
+  );
+  const guardedUpdatePengurus = useCallback(
+    (id: number, updates: Parameters<typeof updatePengurus>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah data pengurus');
+      updatePengurus(id, updates);
+    },
+    [activePermissions.canEdit, updatePengurus, denyPermission]
+  );
+  const guardedDeletePengurus = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus data pengurus');
+      deletePengurus(id);
+    },
+    [activePermissions.canDelete, deletePengurus, denyPermission]
+  );
+
+  const guardedAddPembina = useCallback(
+    (payload: Parameters<typeof addPembina>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('menambah data pembina');
+      addPembina(payload);
+    },
+    [activePermissions.canCreate, addPembina, denyPermission]
+  );
+  const guardedUpdatePembina = useCallback(
+    (id: number, updates: Parameters<typeof updatePembina>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah data pembina');
+      updatePembina(id, updates);
+    },
+    [activePermissions.canEdit, updatePembina, denyPermission]
+  );
+  const guardedDeletePembina = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus data pembina');
+      deletePembina(id);
+    },
+    [activePermissions.canDelete, deletePembina, denyPermission]
+  );
+
+  const guardedAddOrganisasi = useCallback(
+    (payload: Parameters<typeof addOrganisasi>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('menambah data organisasi');
+      addOrganisasi(payload);
+    },
+    [activePermissions.canCreate, addOrganisasi, denyPermission]
+  );
+  const guardedUpdateOrganisasi = useCallback(
+    (id: number, updates: Parameters<typeof updateOrganisasi>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah data organisasi');
+      updateOrganisasi(id, updates);
+    },
+    [activePermissions.canEdit, updateOrganisasi, denyPermission]
+  );
+  const guardedDeleteOrganisasi = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus data organisasi');
+      deleteOrganisasi(id);
+    },
+    [activePermissions.canDelete, deleteOrganisasi, denyPermission]
+  );
+
+  const guardedAddPasbaraAngkatan = useCallback(
+    (payload: Parameters<typeof addPasbaraAngkatan>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('menambah data angkatan Pasbara 14');
+      addPasbaraAngkatan(payload);
+    },
+    [activePermissions.canCreate, addPasbaraAngkatan, denyPermission]
+  );
+  const guardedUpdatePasbaraAngkatan = useCallback(
+    (id: number, updates: Parameters<typeof updatePasbaraAngkatan>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah data angkatan & anggota Pasbara 14');
+      updatePasbaraAngkatan(id, updates);
+    },
+    [activePermissions.canEdit, updatePasbaraAngkatan, denyPermission]
+  );
+  const guardedDeletePasbaraAngkatan = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus data angkatan Pasbara 14');
+      deletePasbaraAngkatan(id);
+    },
+    [activePermissions.canDelete, deletePasbaraAngkatan, denyPermission]
+  );
+
+  const guardedAddAnggota = useCallback(
+    (payload: Parameters<typeof addAnggota>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('menambah data anggota');
+      addAnggota(payload);
+    },
+    [activePermissions.canCreate, addAnggota, denyPermission]
+  );
+  const guardedUpdateAnggota = useCallback(
+    (id: number, updates: Parameters<typeof updateAnggota>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah data anggota');
+      updateAnggota(id, updates);
+    },
+    [activePermissions.canEdit, updateAnggota, denyPermission]
+  );
+  const guardedDeleteAnggota = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus data anggota');
+      deleteAnggota(id);
+    },
+    [activePermissions.canDelete, deleteAnggota, denyPermission]
+  );
+
+  const guardedAddPartisipan = useCallback(
+    (payload: Parameters<typeof addPartisipanKarier>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('menambah data partisipan karier');
+      addPartisipanKarier(payload);
+    },
+    [activePermissions.canCreate, addPartisipanKarier, denyPermission]
+  );
+  const guardedUpdatePartisipan = useCallback(
+    (id: number, updates: Parameters<typeof updatePartisipanKarier>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah data partisipan karier');
+      updatePartisipanKarier(id, updates);
+    },
+    [activePermissions.canEdit, updatePartisipanKarier, denyPermission]
+  );
+  const guardedDeletePartisipan = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus data partisipan karier');
+      deletePartisipanKarier(id);
+    },
+    [activePermissions.canDelete, deletePartisipanKarier, denyPermission]
+  );
+
+  const guardedAddDiklat = useCallback(
+    (payload: Parameters<typeof addDiklat>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('menambah riwayat diklat');
+      addDiklat(payload);
+    },
+    [activePermissions.canCreate, addDiklat, denyPermission]
+  );
+  const guardedUpdateDiklat = useCallback(
+    (id: number, updates: Parameters<typeof updateDiklat>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah riwayat diklat');
+      updateDiklat(id, updates);
+    },
+    [activePermissions.canEdit, updateDiklat, denyPermission]
+  );
+  const guardedDeleteDiklat = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus riwayat diklat');
+      deleteDiklat(id);
+    },
+    [activePermissions.canDelete, deleteDiklat, denyPermission]
+  );
+
+  const guardedAddSurat = useCallback(
+    (payload: Parameters<typeof addSurat>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('menambah arsip surat');
+      addSurat(payload);
+    },
+    [activePermissions.canCreate, addSurat, denyPermission]
+  );
+  const guardedUpdateSurat = useCallback(
+    (id: number, updates: Parameters<typeof updateSurat>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah arsip surat');
+      updateSurat(id, updates);
+    },
+    [activePermissions.canEdit, updateSurat, denyPermission]
+  );
+  const guardedDeleteSurat = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus arsip surat');
+      deleteSurat(id);
+    },
+    [activePermissions.canDelete, deleteSurat, denyPermission]
+  );
+
+  const guardedAddDokumenKegiatan = useCallback(
+    (payload: Parameters<typeof addDokumenKegiatan>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('mengajukan E-Proposal / LPJ');
+      addDokumenKegiatan(payload);
+    },
+    [activePermissions.canCreate, addDokumenKegiatan, denyPermission]
+  );
+  const guardedUpdateDokumenKegiatan = useCallback(
+    (id: number, updates: Parameters<typeof updateDokumenKegiatan>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah status atau isi E-Proposal / LPJ');
+      updateDokumenKegiatan(id, updates);
+    },
+    [activePermissions.canEdit, updateDokumenKegiatan, denyPermission]
+  );
+  const guardedDeleteDokumenKegiatan = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus dokumen E-Proposal / LPJ');
+      deleteDokumenKegiatan(id);
+    },
+    [activePermissions.canDelete, deleteDokumenKegiatan, denyPermission]
+  );
+
+  const guardedAddNotulensi = useCallback(
+    (payload: Parameters<typeof addNotulensi>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('menambah notulensi rapat');
+      addNotulensi(payload);
+    },
+    [activePermissions.canCreate, addNotulensi, denyPermission]
+  );
+  const guardedUpdateNotulensi = useCallback(
+    (id: number, updates: Parameters<typeof updateNotulensi>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah notulensi atau daftar hadir');
+      updateNotulensi(id, updates);
+    },
+    [activePermissions.canEdit, updateNotulensi, denyPermission]
+  );
+  const guardedDeleteNotulensi = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus notulensi rapat');
+      deleteNotulensi(id);
+    },
+    [activePermissions.canDelete, deleteNotulensi, denyPermission]
+  );
+
+  const guardedAddInventaris = useCallback(
+    (payload: Parameters<typeof addInventaris>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('menambah data inventaris');
+      addInventaris(payload);
+    },
+    [activePermissions.canCreate, addInventaris, denyPermission]
+  );
+  const guardedUpdateInventaris = useCallback(
+    (id: number, updates: Parameters<typeof updateInventaris>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah data inventaris');
+      updateInventaris(id, updates);
+    },
+    [activePermissions.canEdit, updateInventaris, denyPermission]
+  );
+  const guardedInspectInventaris = useCallback(
+    (id: number, kondisi: Parameters<typeof inspectInventaris>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah kondisi aset inventaris');
+      inspectInventaris(id, kondisi);
+    },
+    [activePermissions.canEdit, inspectInventaris, denyPermission]
+  );
+  const guardedDeleteInventaris = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus data inventaris');
+      deleteInventaris(id);
+    },
+    [activePermissions.canDelete, deleteInventaris, denyPermission]
+  );
+  const guardedAddKategori = useCallback(
+    (payload: Parameters<typeof addKategori>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('menambah kategori inventaris');
+      addKategori(payload);
+    },
+    [activePermissions.canCreate, addKategori, denyPermission]
+  );
+  const guardedDeleteKategori = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus kategori inventaris');
+      deleteKategori(id);
+    },
+    [activePermissions.canDelete, deleteKategori, denyPermission]
+  );
+
+  const guardedAddAgenda = useCallback(
+    (payload: Parameters<typeof addAgenda>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('menambah agenda kegiatan');
+      addAgenda(payload);
+    },
+    [activePermissions.canCreate, addAgenda, denyPermission]
+  );
+  const guardedUpdateAgenda = useCallback(
+    (id: number, updates: Parameters<typeof updateAgenda>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah agenda kegiatan');
+      updateAgenda(id, updates);
+    },
+    [activePermissions.canEdit, updateAgenda, denyPermission]
+  );
+  const guardedDeleteAgenda = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus agenda kegiatan');
+      deleteAgenda(id);
+    },
+    [activePermissions.canDelete, deleteAgenda, denyPermission]
+  );
+  const guardedAddPeserta = useCallback(
+    (payload: Parameters<typeof addPesertaAgenda>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('mendaftarkan peserta agenda');
+      addPesertaAgenda(payload);
+    },
+    [activePermissions.canCreate, addPesertaAgenda, denyPermission]
+  );
+  const guardedDeletePeserta = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus peserta agenda');
+      deletePesertaAgenda(id);
+    },
+    [activePermissions.canDelete, deletePesertaAgenda, denyPermission]
+  );
+  const guardedUpdatePengaturan = useCallback(
+    (updates: Parameters<typeof updatePengaturan>[0]) => {
+      const keys = Object.keys(updates);
+      const isThemeOnly = keys.length === 1 && keys[0] === 'themeMode';
+      if (!isThemeOnly && !isAdminUtama) {
+        addToast('Hanya Admin Utama yang dapat mengubah pengaturan gugus depan.', 'error');
+        return;
+      }
+      updatePengaturan(updates);
+    },
+    [isAdminUtama, updatePengaturan, addToast]
+  );
+  const guardedImportBackup = useCallback(
+    (jsonText: string) => {
+      if (!isAdminUtama) {
+        addToast('Hanya Admin Utama yang dapat memulihkan cadangan database.', 'error');
+        return false;
+      }
+      return importFullBackup(jsonText);
+    },
+    [isAdminUtama, importFullBackup, addToast]
+  );
+  const guardedResetSeed = useCallback(() => {
+    if (!isAdminUtama) {
+      addToast('Hanya Admin Utama yang dapat mereset database ke template awal.', 'error');
+      return;
+    }
+    resetToSeedData();
+  }, [isAdminUtama, resetToSeedData, addToast]);
+  const guardedSyncGas = useCallback(
+    (url?: string) => {
+      if (!isAdminUtama && url) {
+        addToast('Hanya Admin Utama yang dapat mengubah URL sinkronisasi GAS.', 'error');
+        return;
+      }
+      syncWithGasEndpoint(url);
+    },
+    [isAdminUtama, syncWithGasEndpoint, addToast]
   );
 
   if (isInitialLoading) {
@@ -309,6 +782,7 @@ export default function App() {
         isCollapsedDesktop={isDesktopSidebarCollapsed}
         adminName={authSession.username || data.pengaturanAgenda.namaAdmin}
         adminRole={authSession.role || data.pengaturanAgenda.jabatanAdmin}
+        accountType={authSession.accountType}
         onToggleSection={handleToggleSection}
         onNavigate={handleNavigate}
         onOpenSearch={() => setIsSearchOpen(true)}
@@ -344,16 +818,30 @@ export default function App() {
               <KepengurusanView
                 activeSubmenu={activeSubmenu}
                 data={data}
-                onAddPengurus={addPengurus}
-                onUpdatePengurus={updatePengurus}
-                onDeletePengurus={deletePengurus}
-                onAddPembina={addPembina}
-                onUpdatePembina={updatePembina}
-                onDeletePembina={deletePembina}
-                onAddOrganisasi={addOrganisasi}
-                onUpdateOrganisasi={updateOrganisasi}
-                onDeleteOrganisasi={deleteOrganisasi}
+                permissions={activePermissions}
+                onAddPengurus={guardedAddPengurus}
+                onUpdatePengurus={guardedUpdatePengurus}
+                onDeletePengurus={guardedDeletePengurus}
+                onAddPembina={guardedAddPembina}
+                onUpdatePembina={guardedUpdatePembina}
+                onDeletePembina={guardedDeletePembina}
                 onPreviewQrScan={(nta) => openKtaPopup(nta)}
+                onNotify={addToast}
+              />
+            )}
+
+            {activeMenu === 'organisasi' && (
+              <OrganisasiView
+                activeSubmenu={activeSubmenu}
+                data={data}
+                permissions={activePermissions}
+                onAddOrganisasi={guardedAddOrganisasi}
+                onUpdateOrganisasi={guardedUpdateOrganisasi}
+                onDeleteOrganisasi={guardedDeleteOrganisasi}
+                onAddPengurus={guardedAddPengurus}
+                onAddPasbaraAngkatan={guardedAddPasbaraAngkatan}
+                onUpdatePasbaraAngkatan={guardedUpdatePasbaraAngkatan}
+                onDeletePasbaraAngkatan={guardedDeletePasbaraAngkatan}
                 onNotify={addToast}
               />
             )}
@@ -362,20 +850,45 @@ export default function App() {
               <KeanggotaanView
                 activeSubmenu={activeSubmenu}
                 data={data}
-                onAddAnggota={addAnggota}
-                onUpdateAnggota={updateAnggota}
-                onDeleteAnggota={deleteAnggota}
+                permissions={activePermissions}
+                onAddAnggota={guardedAddAnggota}
+                onUpdateAnggota={guardedUpdateAnggota}
+                onDeleteAnggota={guardedDeleteAnggota}
                 onPreviewQrScan={(nta) => openKtaPopup(nta)}
                 onNotify={addToast}
               />
             )}
 
-            {activeMenu === 'karier' && (
-              <KarierView
+            {(activeMenu === 'pengembangan' || activeMenu === 'karier') && (
+              <PengembanganView
+                activeSubmenu={activeSubmenu}
                 data={data}
-                onAddPartisipan={addPartisipanKarier}
-                onUpdatePartisipan={updatePartisipanKarier}
-                onDeletePartisipan={deletePartisipanKarier}
+                permissions={activePermissions}
+                onAddDiklat={guardedAddDiklat}
+                onUpdateDiklat={guardedUpdateDiklat}
+                onDeleteDiklat={guardedDeleteDiklat}
+                onAddPartisipan={guardedAddPartisipan}
+                onUpdatePartisipan={guardedUpdatePartisipan}
+                onDeletePartisipan={guardedDeletePartisipan}
+                onNotify={addToast}
+              />
+            )}
+
+            {activeMenu === 'administrasi' && (
+              <AdministrasiView
+                activeSubmenu={activeSubmenu}
+                data={data}
+                permissions={activePermissions}
+                onAddSurat={guardedAddSurat}
+                onUpdateSurat={guardedUpdateSurat}
+                onDeleteSurat={guardedDeleteSurat}
+                onAddDokumen={guardedAddDokumenKegiatan}
+                onUpdateDokumen={guardedUpdateDokumenKegiatan}
+                onDeleteDokumen={guardedDeleteDokumenKegiatan}
+                onAddNotulensi={guardedAddNotulensi}
+                onUpdateNotulensi={guardedUpdateNotulensi}
+                onDeleteNotulensi={guardedDeleteNotulensi}
+                onNotify={addToast}
               />
             )}
 
@@ -383,12 +896,13 @@ export default function App() {
               <InventarisView
                 activeSubmenu={activeSubmenu}
                 data={data}
-                onAddInventaris={addInventaris}
-                onUpdateInventaris={updateInventaris}
-                onInspectInventaris={inspectInventaris}
-                onDeleteInventaris={deleteInventaris}
-                onAddKategori={addKategori}
-                onDeleteKategori={deleteKategori}
+                permissions={activePermissions}
+                onAddInventaris={guardedAddInventaris}
+                onUpdateInventaris={guardedUpdateInventaris}
+                onInspectInventaris={guardedInspectInventaris}
+                onDeleteInventaris={guardedDeleteInventaris}
+                onAddKategori={guardedAddKategori}
+                onDeleteKategori={guardedDeleteKategori}
               />
             )}
 
@@ -401,24 +915,28 @@ export default function App() {
                 firestoreError={firestoreError}
                 authToken={authSession.token}
                 authUser={{
+                  id: authSession.id,
                   username: authSession.username,
                   email: authSession.email,
                   role: authSession.role,
+                  accountType: authSession.accountType,
+                  permissions: activePermissions,
                   isEnvAdmin: authSession.isEnvAdmin,
                 }}
+                permissions={activePermissions}
                 onNavigate={handleNavigate}
-                onAddAgenda={addAgenda}
-                onUpdateAgenda={updateAgenda}
-                onDeleteAgenda={deleteAgenda}
-                onAddPeserta={addPesertaAgenda}
-                onDeletePeserta={deletePesertaAgenda}
+                onAddAgenda={guardedAddAgenda}
+                onUpdateAgenda={guardedUpdateAgenda}
+                onDeleteAgenda={guardedDeleteAgenda}
+                onAddPeserta={guardedAddPeserta}
+                onDeletePeserta={guardedDeletePeserta}
                 onCheckInByCode={checkInByTicketCode}
                 onUndoCheckIn={undoCheckIn}
                 onOpenKtaPopup={openKtaPopup}
-                onUpdatePengaturan={updatePengaturan}
-                onImportBackup={importFullBackup}
-                onResetSeed={resetToSeedData}
-                onSyncGas={syncWithGasEndpoint}
+                onUpdatePengaturan={guardedUpdatePengaturan}
+                onImportBackup={guardedImportBackup}
+                onResetSeed={guardedResetSeed}
+                onSyncGas={guardedSyncGas}
                 onUpdateAuthAccount={handleUpdateAuthAccount}
                 onNotify={addToast}
               />

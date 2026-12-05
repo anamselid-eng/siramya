@@ -3,10 +3,13 @@ export type GenderCode = 'Pa' | 'Pi';
 export type MenuId =
   | 'dashboard'
   | 'kepengurusan'
+  | 'organisasi'
   | 'keanggotaan'
-  | 'karier'
+  | 'pengembangan'
   | 'inventaris'
-  | 'agenda';
+  | 'agenda'
+  | 'administrasi'
+  | 'karier';
 
 export type SubmenuId =
   | 'ringkasan'
@@ -17,7 +20,12 @@ export type SubmenuId =
   | 'kelola-pengurus'
   | 'pembina'
   | 'kelola-organisasi'
+  | 'ambacana'
+  | 'ambalan-racana'
+  | 'pasbara-14'
   | 'kelola-anggota'
+  | 'diklat'
+  | 'karier-prestasi'
   | 'kelola-partisipan'
   | 'kelola-inventaris'
   | 'kelola-kategori'
@@ -25,7 +33,10 @@ export type SubmenuId =
   | 'daftar-acara'
   | 'peserta-kegiatan'
   | 'cek-in-qr'
-  | 'pengaturan';
+  | 'pengaturan'
+  | 'surat-menyurat'
+  | 'e-proposal-lpj'
+  | 'notulensi-rapat';
 
 export interface SubmenuItem {
   id: SubmenuId;
@@ -97,8 +108,11 @@ export interface Organisasi {
   kode: string;
   nama: string;
   jenis:
+    | 'Ambacana'
     | 'Ambalan (Pa)'
     | 'Ambalan (Pi)'
+    | 'Racana (Pa)'
+    | 'Racana (Pi)'
     | 'Satuan Karya (Saka)'
     | 'Satuan Komunitas (Sako)'
     | 'Dewan Kerja Ranting'
@@ -120,6 +134,28 @@ export interface Organisasi {
   cabangBank?: string;
   catatanRekening?: string;
   alamatKantor?: string;
+}
+
+export interface AnggotaPasbara {
+  id: number;
+  nama: string;
+  nta?: string;
+  gender: GenderCode;
+  jabatan?: string;
+  noTelepon?: string;
+  status: 'Aktif' | 'Alumni' | 'Nonaktif';
+  foto?: string;
+}
+
+export interface PasbaraAngkatan {
+  id: number;
+  namaAngkatan: string;
+  tahunMasuk: string;
+  pembina?: string;
+  komandan?: string;
+  status: 'Aktif' | 'Alumni';
+  catatan?: string;
+  anggota: AnggotaPasbara[];
 }
 
 export interface Anggota {
@@ -145,15 +181,100 @@ export interface Anggota {
   ktaFotoAdjust?: KtaFotoAdjust;
 }
 
+export type KategoriKarier = 'SKU / SKK' | 'Pramuka Garuda' | 'Tanda Jasa';
+
 export interface PartisipanKarier {
   id: number;
   nama: string;
   nta: string;
+  kategori?: KategoriKarier;
   program: string;
+  tingkatGolongan?: string;
+  nomorSk?: string;
+  tanggalPencapaian?: string;
   tkkWajib?: string;
   progres?: number;
   catatan?: string;
   status: 'Berjalan' | 'Uji SKU Tahap 2' | 'Lolos Verifikasi' | 'Selesai';
+}
+
+export type JenisSurat = 'Surat Masuk' | 'Surat Keluar';
+export type SifatSurat = 'Biasa' | 'Penting' | 'Segera' | 'Rahasia';
+
+export interface SuratMenyurat {
+  id: number;
+  jenis: JenisSurat;
+  nomorSurat: string;
+  perihal: string;
+  pengirimTujuan: string;
+  tanggal: string;
+  sifat?: SifatSurat;
+  ringkasan?: string;
+  lampiranNama?: string;
+  lampiranMime?: string;
+  lampiranUkuran?: number;
+  lampiranDataUrl?: string;
+}
+
+export type JenisDokumenKegiatan = 'Proposal' | 'LPJ';
+export type StatusDokumenKegiatan = 'Diajukan' | 'Revisi' | 'Disetujui';
+
+export interface DokumenKegiatan {
+  id: number;
+  jenis: JenisDokumenKegiatan;
+  kodeDokumen?: string;
+  judul: string;
+  kegiatanTerkait?: string;
+  pengaju: string;
+  tanggalPengajuan: string;
+  anggaran?: number;
+  status: StatusDokumenKegiatan;
+  catatanReview?: string;
+  lampiranNama?: string;
+  lampiranMime?: string;
+  lampiranUkuran?: number;
+  lampiranDataUrl?: string;
+}
+
+export interface PesertaNotulensi {
+  nama: string;
+  nta?: string;
+  jabatanPeran?: string;
+  hadir: boolean;
+}
+
+export interface NotulensiRapat {
+  id: number;
+  judulRapat: string;
+  tanggal: string;
+  waktu?: string;
+  tempat: string;
+  pimpinanRapat: string;
+  notulis: string;
+  agendaPembahasan: string;
+  hasilKeputusan: string;
+  tindakLanjut?: string;
+  daftarHadir: PesertaNotulensi[];
+}
+
+export type JenisDiklat = 'KMD' | 'KML' | 'KPD' | 'KPL' | 'LPK' | 'Kursus Lainnya';
+export type StatusDiklat = 'Lulus' | 'Sedang Mengikuti' | 'Terdaftar';
+
+export interface RiwayatDiklat {
+  id: number;
+  namaPeserta: string;
+  nta: string;
+  jenisKursus: JenisDiklat;
+  namaKursus: string;
+  penyelenggara: string;
+  tanggalMulai: string;
+  tanggalSelesai?: string;
+  nomorSertifikat?: string;
+  status: StatusDiklat;
+  sertifikatNama?: string;
+  sertifikatMime?: string;
+  sertifikatUkuran?: number;
+  sertifikatDataUrl?: string;
 }
 
 export type KondisiAset = 'Baik' | 'Perlu Perbaikan' | 'Rusak';
@@ -233,12 +354,17 @@ export interface SipramukaData {
   pengurus: Pengurus[];
   pembina: Pembina[];
   organisasi: Organisasi[];
+  pasbaraAngkatan: PasbaraAngkatan[];
   anggota: Anggota[];
   partisipanKarier: PartisipanKarier[];
+  diklat: RiwayatDiklat[];
   inventaris: Inventaris[];
   kategoriInventaris: KategoriInventaris[];
   agenda: Agenda[];
   pesertaAgenda: PesertaAgenda[];
+  suratMenyurat: SuratMenyurat[];
+  dokumenKegiatan: DokumenKegiatan[];
+  notulensiRapat: NotulensiRapat[];
   pengaturanAgenda: PengaturanAgenda;
   lastSyncedAt: string;
 }
@@ -248,3 +374,24 @@ export interface ToastItem {
   message: string;
   type: 'success' | 'error' | 'info';
 }
+
+export type AccountType = 'admin_utama' | 'pengelola_data';
+
+export interface UserPermissions {
+  canCreate: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+}
+
+export interface ManagedUserRecord {
+  id: string;
+  username: string;
+  email: string;
+  role: string;
+  accountType: AccountType;
+  permissions: UserPermissions;
+  createdAt?: string;
+  updatedAt?: string;
+  isEnvAdmin?: boolean;
+}
+

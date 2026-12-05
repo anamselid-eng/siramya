@@ -622,10 +622,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => onNavigate('kepengurusan', 'kelola-organisasi')}
+            onClick={() => onNavigate('organisasi', 'ambalan-racana')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold transition-all"
           >
-            <span>Kelola Organisasi</span>
+            <span>Buka Organisasi</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -904,7 +904,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="mt-4 pt-3 border-t border-[#331520]">
             <button
               type="button"
-              onClick={() => onNavigate('kepengurusan', 'kelola-organisasi')}
+              onClick={() => onNavigate('organisasi', 'ambalan-racana')}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-300 hover:text-rose-200 transition-colors"
             >
               <span>Lihat detail</span>

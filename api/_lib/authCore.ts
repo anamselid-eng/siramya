@@ -41,6 +41,14 @@ const SESSION_SECRET =
     ? process.env.SESSION_SECRET.trim()
     : crypto.randomBytes(32).toString('hex');
 
+export type AccountType = 'admin_utama' | 'pengelola_data';
+
+export interface UserPermissions {
+  canCreate: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+}
+
 interface StoredUserRecord {
   id: string;
   username: string;
@@ -48,6 +56,8 @@ interface StoredUserRecord {
   email: string;
   emailLower: string;
   role: string;
+  accountType?: AccountType;
+  permissions?: Partial<UserPermissions>;
   salt: string;
   hash: string;
   emailVerified: boolean;
@@ -73,6 +83,8 @@ interface SessionPayload {
   sub: string;
   email: string;
   role: string;
+  accountType: AccountType;
+  permissions: UserPermissions;
   jti: string;
   exp: number;
   isEnvAdmin?: boolean;
@@ -165,18 +177,45 @@ function getOtpDocId(purpose: OtpPurpose, emailLower: string): string {
   return crypto.createHash('sha256').update(`${purpose}:${emailLower}`).digest('hex');
 }
 
+function resolveUserAccess(user: {
+  accountType?: AccountType;
+  permissions?: Partial<UserPermissions>;
+  isEnvAdmin?: boolean;
+}): { accountType: AccountType; permissions: UserPermissions } {
+  if (user.isEnvAdmin || user.accountType !== 'pengelola_data') {
+    return {
+      accountType: 'admin_utama',
+      permissions: { canCreate: true, canEdit: true, canDelete: true },
+    };
+  }
+
+  return {
+    accountType: 'pengelola_data',
+    permissions: {
+      canCreate: user.permissions?.canCreate !== undefined ? Boolean(user.permissions.canCreate) : true,
+      canEdit: Boolean(user.permissions?.canEdit ?? false),
+      canDelete: Boolean(user.permissions?.canDelete ?? false),
+    },
+  };
+}
+
 function signSessionToken(user: {
   id: string;
   username: string;
   email: string;
   role: string;
+  accountType?: AccountType;
+  permissions?: Partial<UserPermissions>;
   isEnvAdmin?: boolean;
 }): string {
+  const access = resolveUserAccess(user);
   const payload: SessionPayload = {
     uid: user.id,
     sub: user.username,
     email: user.email,
     role: user.role,
+    accountType: access.accountType,
+    permissions: access.permissions,
     jti: crypto.randomUUID(),
     exp: Date.now() + SESSION_TTL_MS,
     ...(user.isEnvAdmin ? { isEnvAdmin: true } : {}),
@@ -221,7 +260,22 @@ export function verifySessionToken(token: string): SessionPayload | null {
     if (Date.now() > parsed.exp || revokedTokenIds.has(parsed.jti)) {
       return null;
     }
-    return parsed as SessionPayload;
+    const access = resolveUserAccess({
+      accountType: parsed.accountType,
+      permissions: parsed.permissions,
+      isEnvAdmin: parsed.isEnvAdmin,
+    });
+    return {
+      uid: parsed.uid,
+      sub: parsed.sub,
+      email: parsed.email,
+      role: parsed.role,
+      accountType: access.accountType,
+      permissions: access.permissions,
+      jti: parsed.jti,
+      exp: parsed.exp,
+      ...(parsed.isEnvAdmin ? { isEnvAdmin: true } : {}),
+    };
   } catch {
     return null;
   }
@@ -465,14 +519,63 @@ function safeUserResponse(user: {
   username: string;
   email: string;
   role: string;
+  accountType?: AccountType;
+  permissions?: Partial<UserPermissions>;
+  createdAt?: string;
+  updatedAt?: string;
   isEnvAdmin?: boolean;
 }) {
+  const access = resolveUserAccess(user);
   return {
     id: user.id,
     username: user.username,
     email: user.email,
-    role: user.role,
+    role:
+      access.accountType === 'admin_utama' && user.role === 'Admin SIPRAMYA'
+        ? 'Admin Utama'
+        : user.role,
+    accountType: access.accountType,
+    permissions: access.permissions,
+    ...(user.createdAt ? { createdAt: user.createdAt } : {}),
+    ...(user.updatedAt ? { updatedAt: user.updatedAt } : {}),
     ...(user.isEnvAdmin ? { isEnvAdmin: true } : {}),
+  };
+}
+
+async function requireAdminUtama(
+  req: AuthRequestLike,
+  res: AuthResponseLike
+): Promise<SessionPayload | null> {
+  const token = extractBearerToken(req);
+  const session = token ? verifySessionToken(token) : null;
+  if (!session) {
+    res.status(401).json({ error: 'Sesi login tidak valid atau telah berakhir.' });
+    return null;
+  }
+
+  if (session.isEnvAdmin) {
+    return session;
+  }
+
+  const user = await findUserById(session.uid);
+  if (!user) {
+    res.status(401).json({ error: 'Akun pengguna tidak ditemukan atau telah dihapus.' });
+    return null;
+  }
+
+  const access = resolveUserAccess(user);
+  if (access.accountType !== 'admin_utama') {
+    res.status(403).json({
+      error: 'Akses ditolak. Fitur manajemen akun hanya tersedia untuk Admin Utama.',
+    });
+    return null;
+  }
+
+  return {
+    ...session,
+    accountType: access.accountType,
+    permissions: access.permissions,
+    role: user.role,
   };
 }
 
@@ -498,235 +601,18 @@ export async function handleAuthAction(
         hasUsers,
         envAdminEnabled,
         emailDeliveryConfigured: isEmailDeliveryConfigured(),
+        publicRegistrationEnabled: false,
       });
       return;
     }
 
-    if (action === 'register-request-otp' && method === 'POST') {
-      if (!checkRateLimit(`otp:${clientIp}`, 12, 10 * 60 * 1000)) {
-        res.status(429).json({
-          error: 'Terlalu banyak permintaan kode OTP. Silakan tunggu beberapa menit.',
-        });
-        return;
-      }
-
-      if (!isEmailDeliveryConfigured()) {
-        res.status(503).json({
-          error:
-            'Layanan pengiriman email OTP belum dikonfigurasi pada server. Tambahkan RESEND_API_KEY atau SMTP_USER & SMTP_PASS di Environment Variables.',
-        });
-        return;
-      }
-
-      const body = (req.body ?? {}) as { username?: unknown; email?: unknown };
-      const username = typeof body.username === 'string' ? body.username.trim() : '';
-      const email = typeof body.email === 'string' ? body.email.trim() : '';
-      const usernameLower = username.toLowerCase();
-      const emailLower = email.toLowerCase();
-
-      if (!isValidUsername(username)) {
-        res.status(400).json({
-          error: 'Username harus 3–40 karakter (huruf, angka, titik, garis bawah, atau tanda hubung).',
-        });
-        return;
-      }
-      if (!isValidEmail(emailLower)) {
-        res.status(400).json({ error: 'Format alamat email tidak valid.' });
-        return;
-      }
-
-      const colRef = collection(firestore, USERS_COLLECTION);
-      const [dupUsername, dupEmail] = await Promise.all([
-        getDocs(query(colRef, where('usernameLower', '==', usernameLower), limit(1))),
-        getDocs(query(colRef, where('emailLower', '==', emailLower), limit(1))),
-      ]);
-
-      if (!dupUsername.empty) {
-        res.status(409).json({ error: 'Username sudah terdaftar. Gunakan username lain atau masuk.' });
-        return;
-      }
-      if (!dupEmail.empty) {
-        res.status(409).json({ error: 'Email sudah terdaftar. Silakan masuk atau gunakan Lupa Password.' });
-        return;
-      }
-
-      const otpDocId = getOtpDocId('register', emailLower);
-      const otpRef = doc(firestore, OTPS_COLLECTION, otpDocId);
-      const existingOtpSnap = await getDoc(otpRef);
-      if (existingOtpSnap.exists()) {
-        const existingOtp = existingOtpSnap.data() as StoredOtpRecord;
-        const elapsed = Date.now() - existingOtp.lastSentAt;
-        if (elapsed < OTP_RESEND_COOLDOWN_MS) {
-          const waitSec = Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsed) / 1000);
-          res.status(429).json({
-            error: `Tunggu ${waitSec} detik sebelum mengirim ulang kode OTP.`,
-            cooldownSeconds: waitSec,
-          });
-          return;
-        }
-      }
-
-      const otpCode = String(crypto.randomInt(100000, 1000000));
-      const otpSalt = crypto.randomBytes(16).toString('hex');
-      const otpHash = computeOtpHash('register', emailLower, otpSalt, otpCode);
-      const now = Date.now();
-
-      const otpRecord: StoredOtpRecord = {
-        emailLower,
-        purpose: 'register',
-        otpSalt,
-        otpHash,
-        pendingUsername: username,
-        attempts: 0,
-        lastSentAt: now,
-        expiresAt: now + OTP_TTL_MS,
-      };
-
-      await setDoc(otpRef, otpRecord);
-
-      try {
-        await sendOtpEmail({
-          toEmail: email,
-          username,
-          otpCode,
-          purpose: 'register',
-        });
-      } catch (mailErr) {
-        await deleteDoc(otpRef).catch(() => undefined);
-        const msg = mailErr instanceof Error ? mailErr.message : 'Gagal mengirim email OTP.';
-        res.status(502).json({
-          error: `Gagal mengirim kode OTP ke email: ${msg}`,
-        });
-        return;
-      }
-
-      res.status(200).json({
-        ok: true,
-        message: `Kode OTP 6 digit telah dikirim ke ${email}. Berlaku selama 10 menit.`,
-        cooldownSeconds: Math.ceil(OTP_RESEND_COOLDOWN_MS / 1000),
-      });
-      return;
-    }
-
-    if (action === 'register-verify' && method === 'POST') {
-      if (!checkRateLimit(`regverify:${clientIp}`, 20, 10 * 60 * 1000)) {
-        res.status(429).json({
-          error: 'Terlalu banyak percobaan verifikasi OTP. Coba lagi nanti.',
-        });
-        return;
-      }
-
-      const body = (req.body ?? {}) as {
-        username?: unknown;
-        email?: unknown;
-        password?: unknown;
-        otp?: unknown;
-      };
-
-      const username = typeof body.username === 'string' ? body.username.trim() : '';
-      const email = typeof body.email === 'string' ? body.email.trim() : '';
-      const password = typeof body.password === 'string' ? body.password : '';
-      const otp = typeof body.otp === 'string' ? body.otp.replace(/\s+/g, '') : '';
-
-      const usernameLower = username.toLowerCase();
-      const emailLower = email.toLowerCase();
-
-      if (!isValidUsername(username)) {
-        res.status(400).json({ error: 'Format username tidak valid.' });
-        return;
-      }
-      if (!isValidEmail(emailLower)) {
-        res.status(400).json({ error: 'Format email tidak valid.' });
-        return;
-      }
-      if (password.length < 6 || password.length > 128) {
-        res.status(400).json({ error: 'Kata sandi harus 6–128 karakter.' });
-        return;
-      }
-      if (!/^\d{6}$/.test(otp)) {
-        res.status(400).json({ error: 'Kode OTP harus berupa 6 digit angka.' });
-        return;
-      }
-
-      const otpDocId = getOtpDocId('register', emailLower);
-      const otpRef = doc(firestore, OTPS_COLLECTION, otpDocId);
-      const otpSnap = await getDoc(otpRef);
-      if (!otpSnap.exists()) {
-        res.status(400).json({
-          error: 'Kode OTP tidak ditemukan atau sudah kedaluwarsa. Silakan kirim ulang kode OTP.',
-        });
-        return;
-      }
-
-      const otpRecord = otpSnap.data() as StoredOtpRecord;
-      if (Date.now() > otpRecord.expiresAt) {
-        await deleteDoc(otpRef).catch(() => undefined);
-        res.status(400).json({ error: 'Kode OTP telah kedaluwarsa. Silakan kirim ulang kode baru.' });
-        return;
-      }
-
-      if (otpRecord.attempts >= OTP_MAX_ATTEMPTS) {
-        await deleteDoc(otpRef).catch(() => undefined);
-        res.status(429).json({
-          error: 'Batas percobaan kode OTP tercapai. Silakan minta kode OTP baru.',
-        });
-        return;
-      }
-
-      const expectedHash = computeOtpHash('register', emailLower, otpRecord.otpSalt, otp);
-      if (!timingSafeTextEqual(expectedHash, otpRecord.otpHash)) {
-        await setDoc(
-          otpRef,
-          { ...otpRecord, attempts: otpRecord.attempts + 1 },
-          { merge: true }
-        );
-        const remaining = OTP_MAX_ATTEMPTS - (otpRecord.attempts + 1);
-        res.status(400).json({
-          error:
-            remaining > 0
-              ? `Kode OTP salah. Sisa percobaan: ${remaining} kali.`
-              : 'Kode OTP salah. Silakan minta kode OTP baru.',
-        });
-        return;
-      }
-
-      const colRef = collection(firestore, USERS_COLLECTION);
-      const [dupUsername, dupEmail] = await Promise.all([
-        getDocs(query(colRef, where('usernameLower', '==', usernameLower), limit(1))),
-        getDocs(query(colRef, where('emailLower', '==', emailLower), limit(1))),
-      ]);
-
-      if (!dupUsername.empty || !dupEmail.empty) {
-        res.status(409).json({ error: 'Username atau email sudah terdaftar.' });
-        return;
-      }
-
-      const salt = crypto.randomBytes(16).toString('hex');
-      const hash = hashPasswordScrypt(password, salt);
-      const nowIso = new Date().toISOString();
-      const userId = `usr_${crypto.randomUUID()}`;
-
-      const newUser: StoredUserRecord = {
-        id: userId,
-        username,
-        usernameLower,
-        email,
-        emailLower,
-        role: 'Admin SIPRAMYA',
-        salt,
-        hash,
-        emailVerified: true,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-
-      await setDoc(doc(firestore, USERS_COLLECTION, userId), newUser);
-      await deleteDoc(otpRef).catch(() => undefined);
-
-      const token = signSessionToken(newUser);
-      res.status(201).json({
-        token,
-        user: safeUserResponse(newUser),
+    if (
+      (action === 'register-request-otp' || action === 'register-verify') &&
+      method === 'POST'
+    ) {
+      res.status(403).json({
+        error:
+          'Pendaftaran akun publik dinonaktifkan. Akun baru hanya dapat dibuat oleh Admin Utama melalui menu Pengaturan.',
       });
       return;
     }
@@ -765,7 +651,9 @@ export async function handleAuthAction(
             id: 'env-admin',
             username: envUser,
             email: `${envUser}@env.local`,
-            role: 'Admin SIPRAMYA',
+            role: 'Admin Utama',
+            accountType: 'admin_utama' as AccountType,
+            permissions: { canCreate: true, canEdit: true, canDelete: true },
             isEnvAdmin: true,
           };
           const token = signSessionToken(envSessionUser);
@@ -1003,8 +891,12 @@ export async function handleAuthAction(
         return;
       }
 
-      const targetUsername = newUsername || user.username;
-      const targetEmail = newEmail || user.email;
+      const access = resolveUserAccess(user);
+      const canModifyIdentity = access.accountType === 'admin_utama';
+
+      const targetUsername =
+        canModifyIdentity && newUsername ? newUsername : user.username;
+      const targetEmail = canModifyIdentity && newEmail ? newEmail : user.email;
       const targetUsernameLower = targetUsername.toLowerCase();
       const targetEmailLower = targetEmail.toLowerCase();
 
@@ -1052,6 +944,8 @@ export async function handleAuthAction(
         usernameLower: targetUsernameLower,
         email: targetEmail,
         emailLower: targetEmailLower,
+        accountType: access.accountType,
+        permissions: access.permissions,
         salt,
         hash,
         updatedAt: new Date().toISOString(),
@@ -1067,6 +961,280 @@ export async function handleAuthAction(
       return;
     }
 
+    if (action === 'users' && method === 'GET') {
+      const caller = await requireAdminUtama(req, res);
+      if (!caller) return;
+
+      const snap = await getDocs(collection(firestore, USERS_COLLECTION));
+      const users = snap.docs
+        .map((d) => safeUserResponse(d.data() as StoredUserRecord))
+        .sort((a, b) => {
+          if (a.accountType !== b.accountType) {
+            return a.accountType === 'admin_utama' ? -1 : 1;
+          }
+          return a.username.localeCompare(b.username, 'id');
+        });
+
+      res.status(200).json({ ok: true, users });
+      return;
+    }
+
+    if (action === 'create-user' && method === 'POST') {
+      const caller = await requireAdminUtama(req, res);
+      if (!caller) return;
+
+      const body = (req.body ?? {}) as {
+        username?: unknown;
+        email?: unknown;
+        password?: unknown;
+        role?: unknown;
+        accountType?: unknown;
+        permissions?: Partial<UserPermissions>;
+      };
+
+      const username = typeof body.username === 'string' ? body.username.trim() : '';
+      const email = typeof body.email === 'string' ? body.email.trim() : '';
+      const password = typeof body.password === 'string' ? body.password : '';
+      const requestedType: AccountType =
+        body.accountType === 'admin_utama' ? 'admin_utama' : 'pengelola_data';
+      const defaultRole =
+        requestedType === 'admin_utama' ? 'Admin Utama' : 'Pengelola Data';
+      const role =
+        typeof body.role === 'string' && body.role.trim()
+          ? body.role.trim().slice(0, 60)
+          : defaultRole;
+
+      const usernameLower = username.toLowerCase();
+      const emailLower = email.toLowerCase();
+
+      if (!isValidUsername(username)) {
+        res.status(400).json({
+          error:
+            'Username harus 3–40 karakter (huruf, angka, titik, garis bawah, atau tanda hubung).',
+        });
+        return;
+      }
+      if (!isValidEmail(emailLower)) {
+        res.status(400).json({ error: 'Format alamat email tidak valid.' });
+        return;
+      }
+      if (password.length < 6 || password.length > 128) {
+        res.status(400).json({ error: 'Kata sandi wajib 6–128 karakter.' });
+        return;
+      }
+
+      const colRef = collection(firestore, USERS_COLLECTION);
+      const [dupUsername, dupEmail] = await Promise.all([
+        getDocs(query(colRef, where('usernameLower', '==', usernameLower), limit(1))),
+        getDocs(query(colRef, where('emailLower', '==', emailLower), limit(1))),
+      ]);
+
+      if (!dupUsername.empty) {
+        res.status(409).json({ error: 'Username sudah digunakan akun lain.' });
+        return;
+      }
+      if (!dupEmail.empty) {
+        res.status(409).json({ error: 'Alamat email sudah terdaftar.' });
+        return;
+      }
+
+      const permissions: UserPermissions =
+        requestedType === 'admin_utama'
+          ? { canCreate: true, canEdit: true, canDelete: true }
+          : {
+              canCreate:
+                body.permissions?.canCreate !== undefined
+                  ? Boolean(body.permissions.canCreate)
+                  : true,
+              canEdit: Boolean(body.permissions?.canEdit ?? false),
+              canDelete: Boolean(body.permissions?.canDelete ?? false),
+            };
+
+      const salt = crypto.randomBytes(16).toString('hex');
+      const hash = hashPasswordScrypt(password, salt);
+      const nowIso = new Date().toISOString();
+      const userId = `usr_${crypto.randomUUID()}`;
+
+      const newUser: StoredUserRecord = {
+        id: userId,
+        username,
+        usernameLower,
+        email,
+        emailLower,
+        role,
+        accountType: requestedType,
+        permissions,
+        salt,
+        hash,
+        emailVerified: true,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      await setDoc(doc(firestore, USERS_COLLECTION, userId), newUser);
+      res.status(201).json({
+        ok: true,
+        user: safeUserResponse(newUser),
+      });
+      return;
+    }
+
+    if (action === 'update-user' && method === 'POST') {
+      const caller = await requireAdminUtama(req, res);
+      if (!caller) return;
+
+      const body = (req.body ?? {}) as {
+        userId?: unknown;
+        role?: unknown;
+        email?: unknown;
+        newPassword?: unknown;
+        accountType?: unknown;
+        permissions?: Partial<UserPermissions>;
+      };
+
+      const targetId = typeof body.userId === 'string' ? body.userId.trim() : '';
+      if (!targetId) {
+        res.status(400).json({ error: 'ID akun target wajib disertakan.' });
+        return;
+      }
+
+      const targetUser = await findUserById(targetId);
+      if (!targetUser) {
+        res.status(404).json({ error: 'Akun pengguna tidak ditemukan.' });
+        return;
+      }
+
+      const currentAccess = resolveUserAccess(targetUser);
+      const nextAccountType: AccountType =
+        body.accountType === 'admin_utama' || body.accountType === 'pengelola_data'
+          ? body.accountType
+          : currentAccess.accountType;
+
+      if (targetUser.id === caller.uid && nextAccountType !== 'admin_utama') {
+        res.status(400).json({
+          error: 'Anda tidak dapat menurunkan hak akses Admin Utama pada akun sendiri.',
+        });
+        return;
+      }
+
+      const nextEmail =
+        typeof body.email === 'string' && body.email.trim()
+          ? body.email.trim()
+          : targetUser.email;
+      const nextEmailLower = nextEmail.toLowerCase();
+      if (!isValidEmail(nextEmailLower)) {
+        res.status(400).json({ error: 'Format alamat email tidak valid.' });
+        return;
+      }
+
+      if (nextEmailLower !== targetUser.emailLower) {
+        const dupEmail = await getDocs(
+          query(collection(firestore, USERS_COLLECTION), where('emailLower', '==', nextEmailLower), limit(1))
+        );
+        if (!dupEmail.empty) {
+          res.status(409).json({ error: 'Email tersebut sudah digunakan akun lain.' });
+          return;
+        }
+      }
+
+      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+      if (newPassword && (newPassword.length < 6 || newPassword.length > 128)) {
+        res.status(400).json({ error: 'Kata sandi baru wajib 6–128 karakter.' });
+        return;
+      }
+
+      const nextRole =
+        typeof body.role === 'string' && body.role.trim()
+          ? body.role.trim().slice(0, 60)
+          : nextAccountType === 'admin_utama'
+            ? 'Admin Utama'
+            : targetUser.role || 'Pengelola Data';
+
+      const nextPermissions: UserPermissions =
+        nextAccountType === 'admin_utama'
+          ? { canCreate: true, canEdit: true, canDelete: true }
+          : {
+              canCreate:
+                body.permissions?.canCreate !== undefined
+                  ? Boolean(body.permissions.canCreate)
+                  : currentAccess.permissions.canCreate,
+              canEdit:
+                body.permissions?.canEdit !== undefined
+                  ? Boolean(body.permissions.canEdit)
+                  : currentAccess.permissions.canEdit,
+              canDelete:
+                body.permissions?.canDelete !== undefined
+                  ? Boolean(body.permissions.canDelete)
+                  : currentAccess.permissions.canDelete,
+            };
+
+      const salt = newPassword ? crypto.randomBytes(16).toString('hex') : targetUser.salt;
+      const hash = newPassword ? hashPasswordScrypt(newPassword, salt) : targetUser.hash;
+
+      const updated: StoredUserRecord = {
+        ...targetUser,
+        email: nextEmail,
+        emailLower: nextEmailLower,
+        role: nextRole,
+        accountType: nextAccountType,
+        permissions: nextPermissions,
+        salt,
+        hash,
+        updatedAt: new Date().toISOString(),
+      };
+
+      await setDoc(doc(firestore, USERS_COLLECTION, targetUser.id), updated);
+      res.status(200).json({
+        ok: true,
+        user: safeUserResponse(updated),
+      });
+      return;
+    }
+
+    if (action === 'delete-user' && method === 'POST') {
+      const caller = await requireAdminUtama(req, res);
+      if (!caller) return;
+
+      const body = (req.body ?? {}) as { userId?: unknown };
+      const targetId = typeof body.userId === 'string' ? body.userId.trim() : '';
+      if (!targetId) {
+        res.status(400).json({ error: 'ID akun target wajib disertakan.' });
+        return;
+      }
+
+      if (targetId === caller.uid) {
+        res.status(400).json({
+          error: 'Anda tidak dapat menghapus akun yang sedang aktif digunakan.',
+        });
+        return;
+      }
+
+      const targetUser = await findUserById(targetId);
+      if (!targetUser) {
+        res.status(404).json({ error: 'Akun pengguna tidak ditemukan.' });
+        return;
+      }
+
+      const targetAccess = resolveUserAccess(targetUser);
+      if (targetAccess.accountType === 'admin_utama') {
+        const allSnap = await getDocs(collection(firestore, USERS_COLLECTION));
+        const adminCount = allSnap.docs.filter((d) => {
+          const rec = d.data() as StoredUserRecord;
+          return resolveUserAccess(rec).accountType === 'admin_utama';
+        }).length;
+        if (adminCount <= 1 && !isEnvPasscodeConfigured()) {
+          res.status(400).json({
+            error: 'Minimal harus terdapat satu akun Admin Utama yang aktif.',
+          });
+          return;
+        }
+      }
+
+      await deleteDoc(doc(firestore, USERS_COLLECTION, targetId));
+      res.status(200).json({ ok: true });
+      return;
+    }
+
     if (action === 'session' && method === 'GET') {
       const token = extractBearerToken(req);
       if (!token) {
@@ -1078,15 +1246,29 @@ export async function handleAuthAction(
         res.status(401).json({ authenticated: false });
         return;
       }
+      if (!payload.isEnvAdmin) {
+        const latestUser = await findUserById(payload.uid);
+        if (!latestUser) {
+          res.status(401).json({ authenticated: false });
+          return;
+        }
+        res.status(200).json({
+          authenticated: true,
+          user: safeUserResponse(latestUser),
+        });
+        return;
+      }
       res.status(200).json({
         authenticated: true,
-        user: {
+        user: safeUserResponse({
           id: payload.uid,
           username: payload.sub,
           email: payload.email,
           role: payload.role,
-          ...(payload.isEnvAdmin ? { isEnvAdmin: true } : {}),
-        },
+          accountType: payload.accountType,
+          permissions: payload.permissions,
+          isEnvAdmin: true,
+        }),
       });
       return;
     }

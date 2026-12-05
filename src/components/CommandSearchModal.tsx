@@ -107,6 +107,56 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         }
       });
 
+      data.organisasi.forEach((org) => {
+        if (
+          org.nama.toLowerCase().includes(q) ||
+          org.kode.toLowerCase().includes(q) ||
+          org.pangkalan.toLowerCase().includes(q) ||
+          org.pembina.toLowerCase().includes(q)
+        ) {
+          hits.push({
+            id: `org-${org.id}`,
+            title: org.nama,
+            subtitle: `Organisasi · ${org.jenis} · ${org.kode}`,
+            menuId: 'organisasi',
+            submenuId: org.jenis === 'Ambacana' ? 'ambacana' : 'ambalan-racana',
+          });
+        }
+      });
+
+      data.pasbaraAngkatan.forEach((ang) => {
+        if (
+          ang.namaAngkatan.toLowerCase().includes(q) ||
+          ang.tahunMasuk.toLowerCase().includes(q) ||
+          (ang.komandan ?? '').toLowerCase().includes(q) ||
+          (ang.pembina ?? '').toLowerCase().includes(q)
+        ) {
+          hits.push({
+            id: `pasbara-ang-${ang.id}`,
+            title: ang.namaAngkatan,
+            subtitle: `Pasbara 14 · ${ang.tahunMasuk} · ${ang.anggota.length} anggota`,
+            menuId: 'organisasi',
+            submenuId: 'pasbara-14',
+          });
+        }
+
+        ang.anggota.forEach((m) => {
+          if (
+            m.nama.toLowerCase().includes(q) ||
+            (m.nta ?? '').toLowerCase().includes(q) ||
+            (m.jabatan ?? '').toLowerCase().includes(q)
+          ) {
+            hits.push({
+              id: `pasbara-mem-${ang.id}-${m.id}`,
+              title: m.nama,
+              subtitle: `Pasbara 14 (${ang.namaAngkatan}) · ${m.jabatan || 'Anggota'}${m.nta ? ` · ${m.nta}` : ''}`,
+              menuId: 'organisasi',
+              submenuId: 'pasbara-14',
+            });
+          }
+        });
+      });
+
       data.inventaris.forEach((i) => {
         if (i.nama.toLowerCase().includes(q) || i.kode.toLowerCase().includes(q)) {
           hits.push({
@@ -131,6 +181,88 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             subtitle: `Agenda · ${ev.tanggal}${ev.waktu ? ` · ${ev.waktu}` : ''}`,
             menuId: 'agenda',
             submenuId: 'daftar-acara',
+          });
+        }
+      });
+
+      data.suratMenyurat.forEach((s) => {
+        if (
+          s.nomorSurat.toLowerCase().includes(q) ||
+          s.perihal.toLowerCase().includes(q) ||
+          s.pengirimTujuan.toLowerCase().includes(q)
+        ) {
+          hits.push({
+            id: `surat-${s.id}`,
+            title: s.perihal,
+            subtitle: `${s.jenis} · ${s.nomorSurat} · ${s.tanggal}`,
+            menuId: 'administrasi',
+            submenuId: 'surat-menyurat',
+          });
+        }
+      });
+
+      data.dokumenKegiatan.forEach((d) => {
+        if (
+          d.judul.toLowerCase().includes(q) ||
+          (d.kodeDokumen ?? '').toLowerCase().includes(q) ||
+          d.pengaju.toLowerCase().includes(q)
+        ) {
+          hits.push({
+            id: `dok-${d.id}`,
+            title: d.judul,
+            subtitle: `E-${d.jenis} · ${d.status} · ${d.pengaju}`,
+            menuId: 'administrasi',
+            submenuId: 'e-proposal-lpj',
+          });
+        }
+      });
+
+      data.notulensiRapat.forEach((n) => {
+        if (
+          n.judulRapat.toLowerCase().includes(q) ||
+          n.pimpinanRapat.toLowerCase().includes(q) ||
+          n.tempat.toLowerCase().includes(q)
+        ) {
+          hits.push({
+            id: `notulensi-${n.id}`,
+            title: n.judulRapat,
+            subtitle: `Notulensi Rapat · ${n.tanggal} · ${n.tempat}`,
+            menuId: 'administrasi',
+            submenuId: 'notulensi-rapat',
+          });
+        }
+      });
+
+      data.diklat.forEach((dk) => {
+        if (
+          dk.namaPeserta.toLowerCase().includes(q) ||
+          dk.namaKursus.toLowerCase().includes(q) ||
+          dk.jenisKursus.toLowerCase().includes(q) ||
+          dk.nta.toLowerCase().includes(q)
+        ) {
+          hits.push({
+            id: `diklat-${dk.id}`,
+            title: `${dk.namaPeserta} (${dk.jenisKursus})`,
+            subtitle: `Diklat · ${dk.namaKursus}`,
+            menuId: 'pengembangan',
+            submenuId: 'diklat',
+          });
+        }
+      });
+
+      data.partisipanKarier.forEach((pk) => {
+        if (
+          pk.nama.toLowerCase().includes(q) ||
+          pk.program.toLowerCase().includes(q) ||
+          pk.nta.toLowerCase().includes(q) ||
+          (pk.kategori ?? '').toLowerCase().includes(q)
+        ) {
+          hits.push({
+            id: `karier-${pk.id}`,
+            title: pk.nama,
+            subtitle: `Karier (${pk.kategori ?? 'SKU / SKK'}) · ${pk.program}`,
+            menuId: 'pengembangan',
+            submenuId: 'karier-prestasi',
           });
         }
       });

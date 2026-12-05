@@ -14,6 +14,7 @@ import {
   KondisiAset,
   SipramukaData,
   SubmenuId,
+  UserPermissions,
 } from '../../types/sipramuka';
 import { todayISODate } from '../../utils/exportUtils';
 import { Modal } from '../Modal';
@@ -21,6 +22,7 @@ import { Modal } from '../Modal';
 interface InventarisViewProps {
   activeSubmenu: SubmenuId;
   data: SipramukaData;
+  permissions?: UserPermissions;
   onAddInventaris: (payload: Omit<Inventaris, 'id'>) => void;
   onUpdateInventaris: (id: number, updates: Partial<Inventaris>) => void;
   onInspectInventaris: (id: number, kondisi: KondisiAset) => void;
@@ -35,6 +37,7 @@ const inputClass =
 export const InventarisView: React.FC<InventarisViewProps> = ({
   activeSubmenu,
   data,
+  permissions = { canCreate: true, canEdit: true, canDelete: true },
   onAddInventaris,
   onUpdateInventaris,
   onInspectInventaris,
@@ -42,6 +45,7 @@ export const InventarisView: React.FC<InventarisViewProps> = ({
   onAddKategori,
   onDeleteKategori,
 }) => {
+  const { canCreate, canEdit, canDelete } = permissions;
   const [search, setSearch] = useState('');
   const [organisasiFilter, setOrganisasiFilter] = useState('Semua');
   const [kondisiFilter, setKondisiFilter] = useState('Semua');
@@ -122,14 +126,16 @@ export const InventarisView: React.FC<InventarisViewProps> = ({
               {data.kategoriInventaris.length} kategori aktif
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setKatModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs sm:text-sm font-semibold whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Tambah Kategori</span>
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => setKatModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs sm:text-sm font-semibold whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Kategori</span>
+            </button>
+          )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -152,15 +158,17 @@ export const InventarisView: React.FC<InventarisViewProps> = ({
 
                 <div className="pt-3 border-t border-[#331520] flex items-center justify-between text-xs">
                   <span className="text-[#B894A1]">PJ: {kat.penanggungJawab}</span>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteKategori(kat.id)}
-                    title="Hapus Kategori"
-                    aria-label={`Hapus kategori ${kat.nama}`}
-                    className="p-1.5 rounded-lg border border-rose-900/70 bg-[#16070C] hover:bg-rose-950/60 text-rose-400 transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteKategori(kat.id)}
+                      title="Hapus Kategori"
+                      aria-label={`Hapus kategori ${kat.nama}`}
+                      className="p-1.5 rounded-lg border border-rose-900/70 bg-[#16070C] hover:bg-rose-950/60 text-rose-400 transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -299,16 +307,18 @@ export const InventarisView: React.FC<InventarisViewProps> = ({
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {renderKondisiLabel(item.kondisi)}
-                  <select
-                    value={item.kondisi}
-                    onChange={(e) => onInspectInventaris(item.id, e.target.value as KondisiAset)}
-                    aria-label={`Ubah kondisi ${item.nama}`}
-                    className="px-2.5 py-1 rounded-lg border border-[#4E2231] bg-[#16070C] text-[#F8EEF1] text-xs focus:outline-none focus:border-[#C81E4B]"
-                  >
-                    <option value="Baik">Baik</option>
-                    <option value="Perlu Perbaikan">Perlu Perbaikan</option>
-                    <option value="Rusak">Rusak</option>
-                  </select>
+                  {canEdit && (
+                    <select
+                      value={item.kondisi}
+                      onChange={(e) => onInspectInventaris(item.id, e.target.value as KondisiAset)}
+                      aria-label={`Ubah kondisi ${item.nama}`}
+                      className="px-2.5 py-1 rounded-lg border border-[#4E2231] bg-[#16070C] text-[#F8EEF1] text-xs focus:outline-none focus:border-[#C81E4B]"
+                    >
+                      <option value="Baik">Baik</option>
+                      <option value="Perlu Perbaikan">Perlu Perbaikan</option>
+                      <option value="Rusak">Rusak</option>
+                    </select>
+                  )}
                 </div>
               </div>
             ))}
@@ -358,27 +368,31 @@ export const InventarisView: React.FC<InventarisViewProps> = ({
           </select>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreateInv}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Tambah Barang</span>
-        </button>
+        {canCreate && (
+          <button
+            type="button"
+            onClick={openCreateInv}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tambah Barang</span>
+          </button>
+        )}
       </div>
 
       <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] overflow-hidden">
         {filteredInventaris.length === 0 ? (
           <div className="p-10 text-center space-y-3">
             <p className="text-sm text-[#B894A1]">Tidak ada barang inventaris yang sesuai.</p>
-            <button
-              type="button"
-              onClick={openCreateInv}
-              className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold"
-            >
-              Tambah Barang Pertama
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={openCreateInv}
+                className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold"
+              >
+                Tambah Barang Pertama
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -391,7 +405,7 @@ export const InventarisView: React.FC<InventarisViewProps> = ({
                   <th className="py-3 px-4 text-right">Jumlah</th>
                   <th className="py-3 px-4">Kondisi</th>
                   <th className="py-3 px-4">Lokasi</th>
-                  <th className="py-3 px-4 text-right">Aksi</th>
+                  {(canEdit || canDelete) && <th className="py-3 px-4 text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#331520]">
@@ -416,28 +430,34 @@ export const InventarisView: React.FC<InventarisViewProps> = ({
                       {renderKondisiLabel(item.kondisi)}
                     </td>
                     <td className="py-3 px-4 text-[#B894A1] whitespace-nowrap">{item.lokasi}</td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openEditInv(item)}
-                          title="Edit Barang"
-                          aria-label={`Edit ${item.nama}`}
-                          className="p-1.5 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-[#DFC7CF] hover:text-white transition-colors"
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteInventaris(item.id)}
-                          title="Hapus Barang"
-                          aria-label={`Hapus ${item.nama}`}
-                          className="p-1.5 rounded-lg border border-rose-900/70 bg-[#16070C] hover:bg-rose-950/60 text-rose-400 transition-colors"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
+                    {(canEdit || canDelete) && (
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => openEditInv(item)}
+                              title="Edit Barang"
+                              aria-label={`Edit ${item.nama}`}
+                              className="p-1.5 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-[#DFC7CF] hover:text-white transition-colors"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteInventaris(item.id)}
+                              title="Hapus Barang"
+                              aria-label={`Hapus ${item.nama}`}
+                              className="p-1.5 rounded-lg border border-rose-900/70 bg-[#16070C] hover:bg-rose-950/60 text-rose-400 transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

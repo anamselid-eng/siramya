@@ -75,14 +75,7 @@ function resolveWhatsAppConfig(): ResolvedWhatsAppConfig | null {
   const rawApiUrl = (process.env.WHATSAPP_API_URL || '').trim();
   const rawWebhookUrl = (process.env.WHATSAPP_WEBHOOK_URL || '').trim();
 
-  if ((explicitProvider === 'fonnte' || !explicitProvider) && (fonnteToken || (explicitProvider === 'fonnte' && apiToken))) {
-    const token = fonnteToken || apiToken;
-    if (token) {
-      return { provider: 'fonnte', token };
-    }
-  }
-
-  if ((explicitProvider === 'meta' || !explicitProvider) && apiToken && phoneNumberId) {
+  if (explicitProvider === 'meta' && apiToken && phoneNumberId) {
     return {
       provider: 'meta',
       token: apiToken,
@@ -101,7 +94,7 @@ function resolveWhatsAppConfig(): ResolvedWhatsAppConfig | null {
     }
   }
 
-  if ((explicitProvider === 'webhook' || !explicitProvider) && rawWebhookUrl) {
+  if (explicitProvider === 'webhook' && rawWebhookUrl) {
     const safeUrl = validateSafeHttpsUrl(rawWebhookUrl);
     if (safeUrl) {
       return {
@@ -109,6 +102,32 @@ function resolveWhatsAppConfig(): ResolvedWhatsAppConfig | null {
         token: apiToken,
         apiUrl: safeUrl,
       };
+    }
+  }
+
+  if (explicitProvider === 'fonnte') {
+    const token = fonnteToken || apiToken;
+    if (token) {
+      return { provider: 'fonnte', token };
+    }
+  }
+
+  // Auto-detect when WHATSAPP_PROVIDER is not explicitly set
+  if (!explicitProvider) {
+    if (apiToken && phoneNumberId) {
+      return { provider: 'meta', token: apiToken, phoneNumberId };
+    }
+    if (apiToken && rawApiUrl) {
+      const safeUrl = validateSafeHttpsUrl(rawApiUrl);
+      if (safeUrl) return { provider: 'wablas', token: apiToken, apiUrl: safeUrl };
+    }
+    if (rawWebhookUrl) {
+      const safeUrl = validateSafeHttpsUrl(rawWebhookUrl);
+      if (safeUrl) return { provider: 'webhook', token: apiToken, apiUrl: safeUrl };
+    }
+    const fallbackFonnteToken = fonnteToken || apiToken;
+    if (fallbackFonnteToken) {
+      return { provider: 'fonnte', token: fallbackFonnteToken };
     }
   }
 
@@ -134,6 +153,7 @@ async function dispatchSingleWhatsAppMessage(
     form.set('target', phone);
     form.set('message', message);
     form.set('countryCode', '62');
+    form.set('delay', '1');
 
     const response = await fetch('https://api.fonnte.com/send', {
       method: 'POST',

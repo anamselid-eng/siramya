@@ -458,6 +458,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [selectedRecipients, setSelectedRecipients] = useState<string[]>([]);
   const [waGatewayConfigured, setWaGatewayConfigured] = useState(false);
   const [waGatewayProvider, setWaGatewayProvider] = useState<string | null>(null);
+  const [waGatewayChecked, setWaGatewayChecked] = useState(false);
+  const [waBroadcastNotice, setWaBroadcastNotice] = useState<string | null>(null);
   const [isSendingWa, setIsSendingWa] = useState(false);
   const [waDeliveryStatus, setWaDeliveryStatus] = useState<
     Record<string, { status: 'sent' | 'opened' | 'failed'; detail?: string }>
@@ -480,8 +482,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         if (!active || !json) return;
         setWaGatewayConfigured(Boolean(json.configured));
         setWaGatewayProvider(json.provider ?? null);
+        setWaGatewayChecked(true);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setWaGatewayChecked(true);
+      });
 
     fetch('/api/email/status', {
       headers: { Authorization: `Bearer ${authToken}` },
@@ -1356,6 +1361,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     setRecipientSearch('');
     setSelectedRecipients([]);
     setWaDeliveryStatus({});
+    setWaBroadcastNotice(null);
     setIsSendingWa(false);
     setEmailDeliveryStatus({});
     setIsSendingEmail(false);
@@ -1711,7 +1717,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                             <div className="inline-flex flex-wrap items-center justify-end gap-1">
                               {waDeliv?.status === 'sent' && (
                                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
-                                  WA ✓
+                                  Broadcast WA ✓
                                 </span>
                               )}
                               {waDeliv?.status === 'opened' && (
@@ -1804,24 +1810,6 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             const missingEmailCount =
               selectedRecipientObjects.length - validEmailRecipients.length;
 
-            const openedCount = validRecipients.filter(
-              (v) =>
-                waDeliveryStatus[v.rec.key]?.status === 'opened' ||
-                waDeliveryStatus[v.rec.key]?.status === 'sent'
-            ).length;
-            const nextDirectTarget =
-              validRecipients.find(
-                (v) =>
-                  waDeliveryStatus[v.rec.key]?.status !== 'opened' &&
-                  waDeliveryStatus[v.rec.key]?.status !== 'sent'
-              ) ?? validRecipients[0];
-
-            const directWaUrl = nextDirectTarget
-              ? `https://wa.me/${nextDirectTarget.waDigits}?text=${encodeURIComponent(
-                  buildUndanganMessage(nextDirectTarget.rec.nama)
-                )}`
-              : '';
-
             const emailSubject = `Undangan Kegiatan ${
               selectedAgendaObj?.nama || undanganAgendaName || 'Pramuka'
             } — ${data.pengaturanAgenda.namaGugusDepan}`;
@@ -1842,9 +1830,10 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 .replace(/\+/g, '%20')}`;
             })();
 
-            const handleSendAllViaGateway = async () => {
+            const handleBroadcastWhatsApp = async () => {
               if (!authToken || validRecipients.length === 0 || isSendingWa) return;
               setIsSendingWa(true);
+              setWaBroadcastNotice(null);
               try {
                 const res = await fetch('/api/whatsapp/send-invitations', {
                   method: 'POST',
@@ -1853,8 +1842,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                     Authorization: `Bearer ${authToken}`,
                   },
                   body: JSON.stringify({
+                    mode: 'broadcast',
                     agendaName: selectedAgendaObj?.nama || undanganAgendaName,
-                    defaultMessage: buildUndanganMessage(),
+                    defaultMessage: plainInvitationBody,
                     recipients: validRecipients.map((v) => ({
                       key: v.rec.key,
                       nama: v.rec.nama,
@@ -1879,8 +1869,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
 
                 if (json.configured === false) {
                   setWaGatewayConfigured(false);
+                  setWaBroadcastNotice(
+                    'Gateway WhatsApp server belum dikonfigurasi. Tambahkan FONNTE_TOKEN atau WHATSAPP_API_TOKEN pada Environment Variables server agar broadcast terkirim langsung dari WebApp tanpa membuka aplikasi WhatsApp.'
+                  );
                   onNotify(
-                    'Gateway WhatsApp server belum aktif; gunakan tombol kirim langsung ke nomor tujuan.',
+                    'Gateway WhatsApp server belum dikonfigurasi di Environment Variables.',
                     'info'
                   );
                   return;
@@ -1897,19 +1890,30 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 }
 
                 if (res.ok && json.ok) {
+                  setWaBroadcastNotice(
+                    `Broadcast selesai dikirim langsung ke ${
+                      json.sentCount ?? validRecipients.length
+                    } nomor WhatsApp terpilih.${
+                      json.failedCount ? ` (${json.failedCount} gagal)` : ''
+                    }`
+                  );
                   onNotify(
-                    `Undangan otomatis terkirim ke ${json.sentCount ?? validRecipients.length} nomor WhatsApp.${
+                    `Broadcast WhatsApp terkirim ke ${json.sentCount ?? validRecipients.length} nomor.${
                       json.failedCount ? ` (${json.failedCount} gagal)` : ''
                     }`,
                     'success'
                   );
                 } else {
+                  setWaBroadcastNotice(
+                    json.error || 'Sebagian atau seluruh pengiriman broadcast WhatsApp gagal.'
+                  );
                   onNotify(
-                    json.error || 'Sebagian atau seluruh pengiriman WhatsApp gagal.',
+                    json.error || 'Sebagian atau seluruh pengiriman broadcast WhatsApp gagal.',
                     'error'
                   );
                 }
               } catch {
+                setWaBroadcastNotice('Koneksi ke layanan broadcast WhatsApp server gagal.');
                 onNotify('Koneksi ke server WhatsApp gagal.', 'error');
               } finally {
                 setIsSendingWa(false);
@@ -2017,8 +2021,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {/* Tombol Kirim WhatsApp */}
-                  <div>
+                  {/* Tombol Kirim Broadcast WhatsApp Langsung (In-App) */}
+                  <div className="space-y-2">
                     {validRecipients.length === 0 ? (
                       <button
                         type="button"
@@ -2028,54 +2032,70 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                         <MessageCircle className="w-4 h-4 shrink-0" />
                         <span>Tidak ada No. WhatsApp terpilih</span>
                       </button>
-                    ) : waGatewayConfigured ? (
+                    ) : (
                       <button
                         type="button"
                         disabled={isSendingWa}
-                        onClick={handleSendAllViaGateway}
+                        onClick={handleBroadcastWhatsApp}
                         className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white text-xs font-semibold transition-colors"
                       >
                         <Send className="w-4 h-4 shrink-0" />
                         <span>
                           {isSendingWa
-                            ? 'Mengirim Otomatis via WA...'
-                            : `Kirim WhatsApp ke Semua (${validRecipients.length})`}
+                            ? `Mengirim Broadcast (${validRecipients.length} Nomor)...`
+                            : `Kirim Broadcast WhatsApp (${validRecipients.length} Nomor)`}
                         </span>
                       </button>
-                    ) : (
-                      <a
-                        href={directWaUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => {
-                          const targetKey = nextDirectTarget.rec.key;
-                          const targetName = nextDirectTarget.rec.nama;
-                          const targetPhone = nextDirectTarget.waDigits;
-                          window.setTimeout(() => {
-                            setWaDeliveryStatus((prev) => ({
-                              ...prev,
-                              [targetKey]: { status: 'opened', detail: `+${targetPhone}` },
-                            }));
-                          }, 80);
-                          onNotify(
-                            `Membuka chat WhatsApp langsung ke ${targetName} (+${targetPhone}) tanpa memilih ulang kontak.`,
-                            'success'
-                          );
-                        }}
-                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold transition-colors"
-                      >
-                        <MessageCircle className="w-4 h-4 shrink-0" />
-                        <span className="truncate">
-                          {validRecipients.length === 1
-                            ? `Kirim WhatsApp ke ${nextDirectTarget.rec.nama}`
-                            : openedCount < validRecipients.length
-                            ? `Kirim WA ke ${nextDirectTarget.rec.nama} (${openedCount + 1}/${
-                                validRecipients.length
-                              })`
-                            : `Semua ${validRecipients.length} WA Dibuka ✓ (Ulangi)`}
-                        </span>
-                        <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" />
-                      </a>
+                    )}
+
+                    {waGatewayChecked && !waGatewayConfigured && (
+                      <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 leading-relaxed space-y-1.5">
+                        <p>
+                          Gateway WhatsApp server belum dikonfigurasi. Tambahkan{' '}
+                          <code className="font-mono font-semibold text-white">FONNTE_TOKEN</code>{' '}
+                          atau{' '}
+                          <code className="font-mono font-semibold text-white">
+                            WHATSAPP_API_TOKEN
+                          </code>{' '}
+                          pada Environment Variables server agar broadcast terkirim langsung dari
+                          WebApp tanpa membuka aplikasi WhatsApp.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!authToken) return;
+                            try {
+                              const res = await fetch('/api/whatsapp/status', {
+                                headers: { Authorization: `Bearer ${authToken}` },
+                              });
+                              const json = (await res.json().catch(() => ({}))) as {
+                                configured?: boolean;
+                                provider?: string | null;
+                              };
+                              setWaGatewayConfigured(Boolean(json.configured));
+                              setWaGatewayProvider(json.provider ?? null);
+                              if (json.configured) {
+                                setWaBroadcastNotice(null);
+                                onNotify(
+                                  `Gateway WhatsApp (${(json.provider || 'server').toUpperCase()}) aktif dan siap broadcast.`,
+                                  'success'
+                                );
+                              } else {
+                                onNotify(
+                                  'FONNTE_TOKEN / WHATSAPP_API_TOKEN belum terdeteksi di server.',
+                                  'info'
+                                );
+                              }
+                            } catch {
+                              onNotify('Gagal memeriksa status gateway WhatsApp.', 'error');
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300 hover:text-white underline"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Periksa Ulang Status Gateway</span>
+                        </button>
+                      </div>
                     )}
                   </div>
 
@@ -2138,10 +2158,18 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                   </div>
                 </div>
 
+                {waBroadcastNotice && (
+                  <div className="rounded-lg border border-[#4E2231] bg-[#1B080F] px-3 py-2 text-[11px] text-[#E5CDD5] leading-relaxed">
+                    {waBroadcastNotice}
+                  </div>
+                )}
+
                 <p className="text-[11px] text-[#B894A1] leading-relaxed">
                   {waGatewayConfigured
-                    ? `WA Gateway (${waGatewayProvider?.toUpperCase() || 'SERVER'}) aktif · `
-                    : 'WA menuju langsung ke nomor tujuan tanpa memilih ulang kontak · '}
+                    ? `Broadcast WA langsung aktif (${waGatewayProvider?.toUpperCase() || 'SERVER'}): pesan dikirim serentak ke semua nomor terpilih tanpa beralih ke WhatsApp · `
+                    : waGatewayChecked
+                    ? 'Siapkan FONNTE_TOKEN atau WHATSAPP_API_TOKEN di Environment Variables server untuk broadcast WA otomatis · '
+                    : 'Memeriksa kesiapan broadcast WhatsApp server · '}
                   {emailGatewayConfigured
                     ? `Email dikirim atas nama ${adminSenderName}${
                         adminSenderEmail ? ` (${adminSenderEmail})` : ''

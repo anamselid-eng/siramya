@@ -770,7 +770,7 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
             className="px-3 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] text-[#F8EEF1] text-sm focus:outline-none focus:border-[#C81E4B]"
             aria-label="Filter ambalan"
           >
-            <option value="Semua">Semua Ambalan</option>
+            <option value="Semua">Semua Organisasi</option>
             {ambalanOptions.map((amb) => (
               <option key={amb} value={amb}>
                 {amb}
@@ -828,7 +828,7 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
                   <th className="py-3 px-4">Jenis Kelamin</th>
                   <th className="py-3 px-4">Golongan</th>
                   <th className="py-3 px-4">Tingkatan</th>
-                  <th className="py-3 px-4">Ambalan</th>
+                  <th className="py-3 px-4">Organisasi</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Aksi</th>
                 </tr>

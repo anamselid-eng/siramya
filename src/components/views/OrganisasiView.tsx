@@ -998,6 +998,11 @@ export const OrganisasiView: React.FC<OrganisasiViewProps> = ({
   const [expandedAngkatanIds, setExpandedAngkatanIds] = useState<Record<number, boolean>>({});
   const [angkatanModalOpen, setAngkatanModalOpen] = useState(false);
   const [editingAngkatan, setEditingAngkatan] = useState<PasbaraAngkatan | null>(null);
+  const [angkatanModalTab, setAngkatanModalTab] = useState<'informasi' | 'pasukan'>('informasi');
+  const [panitiaModalOpen, setPanitiaModalOpen] = useState(false);
+  const [panitiaNama, setPanitiaNama] = useState('');
+  const [panitiaJabatan, setPanitiaJabatan] = useState('Panitia Pelaksana');
+  const [panitiaTelepon, setPanitiaTelepon] = useState('');
 
   const [memberModalState, setMemberModalState] = useState<{
     angkatanId: number;
@@ -1872,134 +1877,424 @@ export const OrganisasiView: React.FC<OrganisasiViewProps> = ({
         )}
       </Modal>
 
-      {/* ============================================================
-          MODAL: FORM TAMBAH / EDIT ANGKATAN PASBARA 14
-         ============================================================ */}
       <Modal
         isOpen={angkatanModalOpen}
-        title={editingAngkatan ? 'Edit Data Angkatan Pasbara 14' : 'Tambah Angkatan Pasbara 14'}
-        subtitle="Kelola data angkatan beserta informasi pembina dan komandan angkatan"
-        maxWidthClass="max-w-lg"
+        title={editingAngkatan ? 'Kelola Angkatan Pasbara 14' : 'Tambah Angkatan Pasbara 14'}
+        subtitle="Manajemen data angkatan, panitia pelaksana, dan daftar pasukan"
+        maxWidthClass="max-w-2xl"
         onClose={() => setAngkatanModalOpen(false)}
+        noBodyPadding
+      >
+        {angkatanModalOpen && (
+          <div className="flex flex-col max-h-[75vh]">
+            <div className="px-6 pt-4 border-b border-[#3D1A26] flex items-center gap-6 bg-[#18080D]">
+              <button
+                type="button"
+                onClick={() => setAngkatanModalTab('informasi')}
+                className={`pb-3 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+                  angkatanModalTab === 'informasi'
+                    ? 'border-[#E11D48] text-rose-400 font-semibold'
+                    : 'border-transparent text-[#B894A1] hover:text-white'
+                }`}
+              >
+                Menu Informasi
+              </button>
+              <button
+                type="button"
+                onClick={() => setAngkatanModalTab('pasukan')}
+                className={`pb-3 inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+                  angkatanModalTab === 'pasukan'
+                    ? 'border-[#E11D48] text-rose-400 font-semibold'
+                    : 'border-transparent text-[#B894A1] hover:text-white'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Menu Pasukan</span>
+                <span className="px-1.5 py-0.5 rounded bg-[#2D101B] border border-[#4E2231] text-[10px] font-semibold text-[#DFC7CF] tabular-nums leading-none">
+                  {editingAngkatan?.anggota?.length ?? 0}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6 space-y-5 text-sm">
+              {angkatanModalTab === 'informasi' ? (
+                <form
+                  id="form-ang-info"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const fd = new FormData(e.currentTarget);
+                    const payload: Omit<PasbaraAngkatan, 'id'> = {
+                      namaAngkatan: String(fd.get('namaAngkatan') || '').trim(),
+                      tahunMasuk: String(fd.get('tahunMasuk') || '').trim(),
+                      pembina: String(fd.get('pembina') || '').trim() || undefined,
+                      komandan: String(fd.get('komandan') || '').trim() || undefined,
+                      status: (fd.get('status') as PasbaraAngkatan['status']) || 'Aktif',
+                      catatan: String(fd.get('catatan') || '').trim() || undefined,
+                      panitiaPelaksana: editingAngkatan?.panitiaPelaksana ?? [],
+                      anggota: editingAngkatan?.anggota ?? [],
+                    };
+                    if (editingAngkatan) {
+                      onUpdatePasbaraAngkatan(editingAngkatan.id, payload);
+                      setEditingAngkatan({ ...editingAngkatan, ...payload });
+                    } else {
+                      onAddPasbaraAngkatan(payload);
+                    }
+                    onNotify('Informasi angkatan berhasil disimpan.', 'success');
+                  }}
+                  className="space-y-4"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-xl border border-[#3D1A26] bg-[#16070C]">
+                      <div className="text-xs text-[#B894A1]">Tahun Angkatan</div>
+                      <div className="text-xl font-bold font-mono text-amber-400 mt-0.5 tabular-nums">
+                        {editingAngkatan?.tahunMasuk || 'Belum diisi'}
+                      </div>
+                    </div>
+                    <div className="p-4 rounded-xl border border-[#3D1A26] bg-[#16070C]">
+                      <div className="text-xs text-[#B894A1]">Jumlah Pasukan Terdaftar</div>
+                      <div className="text-xl font-bold text-white mt-0.5 tabular-nums">
+                        {editingAngkatan?.anggota?.length ?? 0} Anggota
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                      Nama Angkatan <span className="text-rose-400">*</span>
+                    </label>
+                    <input
+                      required
+                      name="namaAngkatan"
+                      defaultValue={editingAngkatan?.namaAngkatan ?? ''}
+                      placeholder="Contoh: Angkatan XIV (2025 - 2026)"
+                      className={inputClass}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                        Tahun Masuk / Periode <span className="text-rose-400">*</span>
+                      </label>
+                      <input
+                        required
+                        name="tahunMasuk"
+                        defaultValue={editingAngkatan?.tahunMasuk ?? String(new Date().getFullYear())}
+                        placeholder="2025"
+                        className={`${inputClass} font-mono tabular-nums`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                        Status Angkatan
+                      </label>
+                      <select
+                        name="status"
+                        defaultValue={editingAngkatan?.status ?? 'Aktif'}
+                        className={inputClass}
+                      >
+                        <option value="Aktif">Aktif</option>
+                        <option value="Alumni">Alumni</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                        Pembina Pasbara 14
+                      </label>
+                      <input
+                        name="pembina"
+                        list="pasbara-pembina-options"
+                        defaultValue={editingAngkatan?.pembina ?? ''}
+                        placeholder="Nama pembina"
+                        className={inputClass}
+                      />
+                      <datalist id="pasbara-pembina-options">
+                        {data.pembina.map((pb) => (
+                          <option key={pb.id} value={pb.nama} />
+                        ))}
+                      </datalist>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                        Komandan Angkatan (Danton)
+                      </label>
+                      <input
+                        name="komandan"
+                        defaultValue={editingAngkatan?.komandan ?? ''}
+                        placeholder="Nama komandan angkatan"
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Catatan</label>
+                    <textarea
+                      name="catatan"
+                      rows={2}
+                      defaultValue={editingAngkatan?.catatan ?? ''}
+                      placeholder="Keterangan singkat angkatan..."
+                      className={`${inputClass} resize-y`}
+                    />
+                  </div>
+
+                  <div className="pt-3 border-t border-[#3D1A26] space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h4 className="text-xs font-semibold uppercase tracking-wider text-white">
+                          Panitia Pelaksana Angkatan
+                        </h4>
+                        <p className="text-[11px] text-[#B894A1]">
+                          Daftar panitia atau pengurus kegiatan angkatan ini
+                        </p>
+                      </div>
+                      {canCreate && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!editingAngkatan) {
+                              onNotify('Simpan data angkatan terlebih dahulu sebelum menambah panitia.', 'info');
+                              return;
+                            }
+                            setPanitiaNama('');
+                            setPanitiaJabatan('Koordinator Panitia');
+                            setPanitiaTelepon('');
+                            setPanitiaModalOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Tambah Panitia Pelaksana</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {!editingAngkatan?.panitiaPelaksana || editingAngkatan.panitiaPelaksana.length === 0 ? (
+                      <div className="p-4 rounded-xl border border-[#3D1A26] bg-[#16070C] text-center text-xs text-[#B894A1]">
+                        Belum ada panitia pelaksana ditambahkan.
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-[#3D1A26] bg-[#16070C] divide-y divide-[#331520] overflow-hidden">
+                        {editingAngkatan.panitiaPelaksana.map((panitia) => (
+                          <div
+                            key={panitia.id}
+                            className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                          >
+                            <div>
+                              <div className="font-semibold text-white">{panitia.nama}</div>
+                              <div className="text-[#B894A1]">
+                                {panitia.jabatan}
+                                {panitia.noTelepon ? ` · ${panitia.noTelepon}` : ''}
+                              </div>
+                            </div>
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const updatedPanitia = editingAngkatan.panitiaPelaksana!.filter(
+                                    (p) => p.id !== panitia.id
+                                  );
+                                  const updated = { ...editingAngkatan, panitiaPelaksana: updatedPanitia };
+                                  setEditingAngkatan(updated);
+                                  onUpdatePasbaraAngkatan(editingAngkatan.id, { panitiaPelaksana: updatedPanitia });
+                                  onNotify('Panitia pelaksana dihapus.', 'info');
+                                }}
+                                className="p-1 rounded text-rose-400 hover:bg-rose-950/50"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </form>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="text-xs font-semibold uppercase tracking-wider text-white">
+                        Daftar Pasukan / Anggota
+                      </h4>
+                      <p className="text-[11px] text-[#B894A1]">
+                        Anggota yang tergabung dalam {editingAngkatan?.namaAngkatan || 'angkatan ini'}
+                      </p>
+                    </div>
+                    {canCreate && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!editingAngkatan) {
+                            onNotify('Simpan data angkatan terlebih dahulu sebelum menambah pasukan.', 'info');
+                            return;
+                          }
+                          setAngkatanModalOpen(false);
+                          openAddMemberModal(editingAngkatan);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>Tambah Pasukan</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {!editingAngkatan?.anggota || editingAngkatan.anggota.length === 0 ? (
+                    <div className="p-8 rounded-xl border border-[#3D1A26] bg-[#16070C] text-center space-y-2">
+                      <p className="text-xs text-[#B894A1]">Belum ada pasukan terdaftar di angkatan ini.</p>
+                      {canCreate && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!editingAngkatan) return;
+                            setAngkatanModalOpen(false);
+                            openAddMemberModal(editingAngkatan);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#2D101B] border border-[#4E2231] text-xs font-medium text-white"
+                        >
+                          Tambah Pasukan Sekarang
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-[#3D1A26] bg-[#16070C] divide-y divide-[#331520] overflow-hidden">
+                      {editingAngkatan.anggota.map((m, mIdx) => (
+                        <div key={m.id} className="px-4 py-3 flex items-center justify-between gap-3 text-xs">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="font-mono text-[#9C7683] w-5">{mIdx + 1}.</span>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-white truncate">{m.nama}</div>
+                              <div className="text-[#B894A1]">
+                                {m.jabatan || 'Anggota'} · <span className="font-mono">{m.nta || '-'}</span> · {m.gender === 'Pa' ? 'Putra' : 'Putri'}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-950/60 border border-emerald-700/50 text-emerald-300">
+                              {m.status}
+                            </span>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAngkatanModalOpen(false);
+                                  openEditMemberModal(editingAngkatan, m);
+                                }}
+                                className="p-1 rounded text-[#DFC7CF] hover:bg-[#2C101A]"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="px-6 py-3.5 bg-[#18080D] border-t border-[#3D1A26] flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setAngkatanModalOpen(false)}
+                className="px-4 py-2 rounded-lg border border-[#4E2231] text-[#DFC7CF] hover:bg-[#2C101A] text-xs font-medium"
+              >
+                Tutup
+              </button>
+              {angkatanModalTab === 'informasi' && (
+                <button
+                  type="submit"
+                  form="form-ang-info"
+                  className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold"
+                >
+                  Simpan Informasi
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        isOpen={panitiaModalOpen}
+        title="Tambah Panitia Pelaksana"
+        subtitle={editingAngkatan?.namaAngkatan}
+        maxWidthClass="max-w-md"
+        onClose={() => setPanitiaModalOpen(false)}
       >
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            const fd = new FormData(e.currentTarget);
-            const payload: Omit<PasbaraAngkatan, 'id'> = {
-              namaAngkatan: String(fd.get('namaAngkatan') || '').trim(),
-              tahunMasuk: String(fd.get('tahunMasuk') || '').trim(),
-              pembina: String(fd.get('pembina') || '').trim() || undefined,
-              komandan: String(fd.get('komandan') || '').trim() || undefined,
-              status: (fd.get('status') as PasbaraAngkatan['status']) || 'Aktif',
-              catatan: String(fd.get('catatan') || '').trim() || undefined,
-              anggota: editingAngkatan?.anggota ?? [],
+            if (!panitiaNama.trim() || !editingAngkatan) return;
+            const newPanitia = {
+              id: Date.now(),
+              nama: panitiaNama.trim(),
+              jabatan: panitiaJabatan.trim() || 'Panitia Pelaksana',
+              noTelepon: panitiaTelepon.trim() || undefined,
             };
-            if (editingAngkatan) {
-              onUpdatePasbaraAngkatan(editingAngkatan.id, payload);
-            } else {
-              onAddPasbaraAngkatan(payload);
-            }
-            setAngkatanModalOpen(false);
+            const updatedList = [...(editingAngkatan.panitiaPelaksana ?? []), newPanitia];
+            const updated = { ...editingAngkatan, panitiaPelaksana: updatedList };
+            setEditingAngkatan(updated);
+            onUpdatePasbaraAngkatan(editingAngkatan.id, { panitiaPelaksana: updatedList });
+            onNotify('Panitia pelaksana berhasil ditambahkan.', 'success');
+            setPanitiaModalOpen(false);
           }}
           className="space-y-4 text-sm"
         >
           <div>
             <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
-              Nama Angkatan <span className="text-rose-400">*</span>
+              Nama Panitia <span className="text-rose-400">*</span>
             </label>
             <input
               required
-              name="namaAngkatan"
-              defaultValue={editingAngkatan?.namaAngkatan ?? ''}
-              placeholder="Contoh: Angkatan XV (2026 - 2027)"
+              type="text"
+              value={panitiaNama}
+              onChange={(e) => setPanitiaNama(e.target.value)}
+              placeholder="Nama lengkap panitia"
               className={inputClass}
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
-                Tahun Masuk <span className="text-rose-400">*</span>
-              </label>
-              <input
-                required
-                name="tahunMasuk"
-                defaultValue={editingAngkatan?.tahunMasuk ?? String(new Date().getFullYear())}
-                placeholder="2026"
-                className={`${inputClass} font-mono tabular-nums`}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
-                Status Angkatan
-              </label>
-              <select
-                name="status"
-                defaultValue={editingAngkatan?.status ?? 'Aktif'}
-                className={inputClass}
-              >
-                <option value="Aktif">Aktif</option>
-                <option value="Alumni">Alumni</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
-                Pembina Pasbara 14
-              </label>
-              <input
-                name="pembina"
-                list="pasbara-pembina-options"
-                defaultValue={editingAngkatan?.pembina ?? ''}
-                placeholder="Nama pembina"
-                className={inputClass}
-              />
-              <datalist id="pasbara-pembina-options">
-                {data.pembina.map((pb) => (
-                  <option key={pb.id} value={pb.nama} />
-                ))}
-              </datalist>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
-                Komandan Angkatan (Danton)
-              </label>
-              <input
-                name="komandan"
-                defaultValue={editingAngkatan?.komandan ?? ''}
-                placeholder="Nama komandan angkatan"
-                className={inputClass}
-              />
-            </div>
+          <div>
+            <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Jabatan / Peran</label>
+            <input
+              type="text"
+              value={panitiaJabatan}
+              onChange={(e) => setPanitiaJabatan(e.target.value)}
+              placeholder="Koordinator / Sekretaris / Anggota Panitia"
+              className={inputClass}
+            />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Catatan</label>
-            <textarea
-              name="catatan"
-              rows={2}
-              defaultValue={editingAngkatan?.catatan ?? ''}
-              placeholder="Keterangan singkat angkatan..."
-              className={`${inputClass} resize-y`}
+            <label className="block text-xs font-medium text-[#E5CDD5] mb-1">No. Telepon / WhatsApp</label>
+            <input
+              type="tel"
+              value={panitiaTelepon}
+              onChange={(e) => setPanitiaTelepon(e.target.value)}
+              placeholder="081234567890"
+              className={`${inputClass} font-mono`}
             />
           </div>
 
           <div className="pt-2 flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setAngkatanModalOpen(false)}
+              onClick={() => setPanitiaModalOpen(false)}
               className="px-4 py-2 rounded-lg border border-[#4E2231] text-[#DFC7CF] hover:bg-[#2C101A] font-medium"
             >
               Batal
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white font-semibold"
+              className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold"
             >
-              Simpan Angkatan
+              Simpan Panitia
             </button>
           </div>
         </form>

@@ -543,6 +543,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [waGatewayChecked, setWaGatewayChecked] = useState(false);
   const [waBroadcastNotice, setWaBroadcastNotice] = useState<string | null>(null);
   const [isSendingWa, setIsSendingWa] = useState(false);
+  const [isEditingMessage, setIsEditingMessage] = useState(false);
+  const [customMessageTemplate, setCustomMessageTemplate] = useState('');
   const [waDeliveryStatus, setWaDeliveryStatus] = useState<
     Record<string, { status: 'sent' | 'opened' | 'failed'; detail?: string }>
   >({});
@@ -641,6 +643,13 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     normalizeValidEmail(data.pengaturanAgenda.emailAdmin) || authAccountEmail;
 
   const buildUndanganMessage = (recipientName?: string) => {
+    if (customMessageTemplate.trim()) {
+      const base = customMessageTemplate;
+      if (recipientName) {
+        return base.replace(/^Salam Pramuka\.?/i, `Salam Pramuka, ${recipientName}.`);
+      }
+      return base;
+    }
     const sapaan = recipientName ? `Salam Pramuka, ${recipientName}.` : 'Salam Pramuka.';
     const detailJadwal = selectedAgendaObj
       ? [
@@ -2685,21 +2694,50 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           <div className="rounded-xl border border-[#3D1A26] bg-[#14050A] p-3.5 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-rose-200">Pratinjau Pesan Undangan</span>
-              <button
-                type="button"
-                onClick={async () => {
-                  await copyJSONToClipboard(buildUndanganMessage());
-                  onNotify('Teks undangan berhasil disalin.', 'success');
-                }}
-                className="inline-flex items-center gap-1 text-xs text-rose-300 hover:underline"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                <span>Salin Pesan</span>
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isEditingMessage && !customMessageTemplate) {
+                      setCustomMessageTemplate(buildUndanganMessage());
+                    }
+                    setIsEditingMessage((prev) => !prev);
+                  }}
+                  className="inline-flex items-center gap-1 text-xs text-rose-300 hover:underline"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>{isEditingMessage ? 'Selesai Edit' : 'Edit Pesan'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await copyJSONToClipboard(buildUndanganMessage());
+                    onNotify('Teks undangan berhasil disalin.', 'success');
+                  }}
+                  className="inline-flex items-center gap-1 text-xs text-rose-300 hover:underline"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Salin Pesan</span>
+                </button>
+              </div>
             </div>
-            <pre className="text-xs text-[#DFC7CF] whitespace-pre-wrap font-sans leading-relaxed">
-              {buildUndanganMessage()}
-            </pre>
+            {isEditingMessage ? (
+              <textarea
+                rows={7}
+                value={customMessageTemplate}
+                onChange={(e) => setCustomMessageTemplate(e.target.value)}
+                placeholder="Sesuaikan isi pesan undangan..."
+                className={`w-full px-3 py-2 rounded-lg border text-xs font-sans leading-relaxed resize-y focus:outline-none focus:border-rose-500 ${
+                  data.pengaturanAgenda.themeMode === 'light'
+                    ? 'bg-white text-slate-900 border-slate-300 placeholder:text-slate-400'
+                    : 'bg-[#1A080F] text-white border-[#4E2231] placeholder:text-[#8E6774]'
+                }`}
+              />
+            ) : (
+              <pre className="text-xs text-[#DFC7CF] whitespace-pre-wrap font-sans leading-relaxed">
+                {buildUndanganMessage()}
+              </pre>
+            )}
           </div>
 
           {selectedRecipientObjects.length > 0 && (() => {

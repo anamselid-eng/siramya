@@ -155,6 +155,12 @@ export interface PasbaraAngkatan {
   komandan?: string;
   status: 'Aktif' | 'Alumni';
   catatan?: string;
+  panitiaPelaksana?: {
+    id: number;
+    nama: string;
+    jabatan: string;
+    noTelepon?: string;
+  }[];
   anggota: AnggotaPasbara[];
 }
 

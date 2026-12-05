@@ -225,6 +225,7 @@ export interface PengaturanAgenda {
   namaGugusDepan: string;
   namaAdmin: string;
   jabatanAdmin: string;
+  emailAdmin?: string;
   themeMode?: 'dark' | 'light';
 }
 

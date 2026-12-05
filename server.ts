@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { handleAuthAction } from './api/_lib/authCore.js';
+import { handleEmailAction } from './api/_lib/emailCore.js';
+import { handleWhatsAppAction } from './api/_lib/whatsappCore.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -22,6 +24,34 @@ async function startServer() {
   app.all('/api/auth/:action', async (req: Request, res: Response) => {
     const action = req.params.action || '';
     await handleAuthAction(
+      action,
+      {
+        method: req.method,
+        ip: req.ip,
+        headers: req.headers,
+        body: req.body,
+      },
+      res
+    );
+  });
+
+  app.all('/api/whatsapp/:action', async (req: Request, res: Response) => {
+    const action = req.params.action || '';
+    await handleWhatsAppAction(
+      action,
+      {
+        method: req.method,
+        ip: req.ip,
+        headers: req.headers,
+        body: req.body,
+      },
+      res
+    );
+  });
+
+  app.all('/api/email/:action', async (req: Request, res: Response) => {
+    const action = req.params.action || '';
+    await handleEmailAction(
       action,
       {
         method: req.method,

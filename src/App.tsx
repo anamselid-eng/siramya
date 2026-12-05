@@ -399,6 +399,7 @@ export default function App() {
                 initialCheckInResult={initialCheckInResult}
                 isSyncing={isSyncing}
                 firestoreError={firestoreError}
+                authToken={authSession.token}
                 authUser={{
                   username: authSession.username,
                   email: authSession.email,

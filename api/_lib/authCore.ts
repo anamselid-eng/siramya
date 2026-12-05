@@ -93,7 +93,7 @@ export interface AuthResponseLike {
 const revokedTokenIds = new Set<string>();
 const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
 
-function checkRateLimit(key: string, maxRequests = 25, windowMs = 10 * 60 * 1000): boolean {
+export function checkRateLimit(key: string, maxRequests = 25, windowMs = 10 * 60 * 1000): boolean {
   const now = Date.now();
   const entry = rateLimitBuckets.get(key);
   if (!entry || now > entry.resetAt) {
@@ -107,7 +107,7 @@ function checkRateLimit(key: string, maxRequests = 25, windowMs = 10 * 60 * 1000
   return true;
 }
 
-function getClientIp(req: AuthRequestLike): string {
+export function getClientIp(req: AuthRequestLike): string {
   const forwarded = req.headers['x-forwarded-for'];
   if (typeof forwarded === 'string' && forwarded.trim()) {
     return forwarded.split(',')[0].trim();
@@ -122,7 +122,7 @@ function getHeader(req: AuthRequestLike, name: string): string | undefined {
   return undefined;
 }
 
-function extractBearerToken(req: AuthRequestLike): string | null {
+export function extractBearerToken(req: AuthRequestLike): string | null {
   const auth = getHeader(req, 'authorization');
   if (!auth || !auth.startsWith('Bearer ')) return null;
   return auth.slice(7).trim() || null;
@@ -189,7 +189,7 @@ function signSessionToken(user: {
   return `${encodedPayload}.${sig}`;
 }
 
-function verifySessionToken(token: string): SessionPayload | null {
+export function verifySessionToken(token: string): SessionPayload | null {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encodedPayload, sig] = parts;
@@ -239,11 +239,11 @@ function isEnvPasscodeConfigured(): boolean {
   return Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
 }
 
-function isResendConfigured(): boolean {
+export function isResendConfigured(): boolean {
   return Boolean(process.env.RESEND_API_KEY && process.env.RESEND_API_KEY.trim().length > 0);
 }
 
-function isSmtpConfigured(): boolean {
+export function isSmtpConfigured(): boolean {
   return Boolean(
     process.env.SMTP_USER &&
       process.env.SMTP_USER.trim().length > 0 &&
@@ -252,8 +252,136 @@ function isSmtpConfigured(): boolean {
   );
 }
 
-function isEmailDeliveryConfigured(): boolean {
+export function isEmailDeliveryConfigured(): boolean {
   return isResendConfigured() || isSmtpConfigured();
+}
+
+function sanitizeHeaderDisplayName(raw?: string): string {
+  if (!raw) return 'SIPRAMYA';
+  return raw.replace(/[\r\n<>"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || 'SIPRAMYA';
+}
+
+function extractAddressFromHeader(raw: string): string {
+  const angleMatch = raw.match(/<([^<>@\s]+@[^<>@\s]+)>/);
+  if (angleMatch) return angleMatch[1].trim();
+  return raw.trim();
+}
+
+function getEmailDomain(email: string): string {
+  const parts = email.toLowerCase().split('@');
+  return parts.length === 2 ? parts[1].trim() : '';
+}
+
+export async function sendTransactionalEmail(options: {
+  toEmail: string;
+  subject: string;
+  textBody: string;
+  htmlBody: string;
+  fromName?: string;
+  fromEmail?: string;
+  replyTo?: string;
+}): Promise<void> {
+  const { toEmail, subject, textBody, htmlBody, fromName, fromEmail: customFromEmail, replyTo } =
+    options;
+
+  const cleanDisplayName = sanitizeHeaderDisplayName(fromName);
+  const validAdminEmail =
+    customFromEmail && isValidEmail(customFromEmail) && !customFromEmail.toLowerCase().endsWith('.local')
+      ? customFromEmail.trim()
+      : undefined;
+  const validReplyTo =
+    replyTo && isValidEmail(replyTo) && !replyTo.toLowerCase().endsWith('.local')
+      ? replyTo.trim()
+      : validAdminEmail;
+
+  if (isResendConfigured()) {
+    const envFromRaw = process.env.EMAIL_FROM?.trim();
+    const envFromAddress = envFromRaw ? extractAddressFromHeader(envFromRaw) : 'onboarding@resend.dev';
+    const sameDomain =
+      Boolean(validAdminEmail) &&
+      Boolean(envFromRaw) &&
+      getEmailDomain(validAdminEmail!) === getEmailDomain(envFromAddress);
+
+    const resolvedFromHeader = validAdminEmail
+      ? sameDomain
+        ? `${cleanDisplayName} <${validAdminEmail}>`
+        : `${cleanDisplayName} (${validAdminEmail}) <${envFromAddress}>`
+      : envFromRaw || `${cleanDisplayName} <onboarding@resend.dev>`;
+
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY!.trim()}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: resolvedFromHeader,
+        to: [toEmail],
+        ...(validReplyTo ? { reply_to: validReplyTo } : {}),
+        subject,
+        text: textBody,
+        html: htmlBody,
+      }),
+    });
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      throw new Error(`Resend API error (${response.status}): ${errText || 'Gagal mengirim email'}`);
+    }
+    return;
+  }
+
+  if (isSmtpConfigured()) {
+    const smtpUser = process.env.SMTP_USER!.trim();
+    const smtpPass = process.env.SMTP_PASS!.trim();
+    const smtpHost =
+      process.env.SMTP_HOST?.trim() ||
+      (smtpUser.toLowerCase().endsWith('@gmail.com') ? 'smtp.gmail.com' : '');
+    if (!smtpHost) {
+      throw new Error('SMTP_HOST belum diisi pada konfigurasi server.');
+    }
+    const smtpPort = Number(process.env.SMTP_PORT || '465');
+    const smtpSecure =
+      process.env.SMTP_SECURE !== undefined
+        ? process.env.SMTP_SECURE.trim().toLowerCase() === 'true'
+        : smtpPort === 465;
+
+    const envFromRaw = process.env.EMAIL_FROM?.trim();
+    const fallbackAddress = envFromRaw ? extractAddressFromHeader(envFromRaw) : smtpUser;
+    const isGmailSmtp = smtpHost.toLowerCase().includes('gmail.com');
+
+    let resolvedFromHeader: string;
+    if (validAdminEmail) {
+      if (validAdminEmail.toLowerCase() === fallbackAddress.toLowerCase() || !isGmailSmtp) {
+        resolvedFromHeader = `${cleanDisplayName} <${validAdminEmail}>`;
+      } else {
+        resolvedFromHeader = `${cleanDisplayName} (${validAdminEmail}) <${fallbackAddress}>`;
+      }
+    } else {
+      resolvedFromHeader = envFromRaw || `${cleanDisplayName} <${smtpUser}>`;
+    }
+
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpSecure,
+      auth: {
+        user: smtpUser,
+        pass: smtpPass,
+      },
+    });
+
+    await transporter.sendMail({
+      from: resolvedFromHeader,
+      ...(validReplyTo ? { replyTo: validReplyTo } : {}),
+      to: toEmail,
+      subject,
+      text: textBody,
+      html: htmlBody,
+    });
+    return;
+  }
+
+  throw new Error('EMAIL_PROVIDER_NOT_CONFIGURED');
 }
 
 async function sendOtpEmail(options: {
@@ -295,66 +423,12 @@ async function sendOtpEmail(options: {
     </div>
   `;
 
-  if (isResendConfigured()) {
-    const fromEmail = process.env.EMAIL_FROM?.trim() || 'SIPRAMYA <onboarding@resend.dev>';
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.RESEND_API_KEY!.trim()}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [toEmail],
-        subject,
-        text: textBody,
-        html: htmlBody,
-      }),
-    });
-    if (!response.ok) {
-      const errText = await response.text().catch(() => '');
-      throw new Error(`Resend API error (${response.status}): ${errText || 'Gagal mengirim email'}`);
-    }
-    return;
-  }
-
-  if (isSmtpConfigured()) {
-    const smtpUser = process.env.SMTP_USER!.trim();
-    const smtpPass = process.env.SMTP_PASS!.trim();
-    const smtpHost =
-      process.env.SMTP_HOST?.trim() ||
-      (smtpUser.toLowerCase().endsWith('@gmail.com') ? 'smtp.gmail.com' : '');
-    if (!smtpHost) {
-      throw new Error('SMTP_HOST belum diisi pada konfigurasi server.');
-    }
-    const smtpPort = Number(process.env.SMTP_PORT || '465');
-    const smtpSecure =
-      process.env.SMTP_SECURE !== undefined
-        ? process.env.SMTP_SECURE.trim().toLowerCase() === 'true'
-        : smtpPort === 465;
-    const fromEmail = process.env.EMAIL_FROM?.trim() || `SIPRAMYA <${smtpUser}>`;
-
-    const transporter = nodemailer.createTransport({
-      host: smtpHost,
-      port: smtpPort,
-      secure: smtpSecure,
-      auth: {
-        user: smtpUser,
-        pass: smtpPass,
-      },
-    });
-
-    await transporter.sendMail({
-      from: fromEmail,
-      to: toEmail,
-      subject,
-      text: textBody,
-      html: htmlBody,
-    });
-    return;
-  }
-
-  throw new Error('EMAIL_PROVIDER_NOT_CONFIGURED');
+  await sendTransactionalEmail({
+    toEmail,
+    subject,
+    textBody,
+    htmlBody,
+  });
 }
 
 async function findUserByIdentifier(identifier: string): Promise<StoredUserRecord | null> {

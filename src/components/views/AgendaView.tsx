@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   CheckCircle2,
@@ -8,6 +8,7 @@ import {
   Download,
   ExternalLink,
   KeyRound,
+  Mail,
   MessageCircle,
   Moon,
   Pencil,
@@ -54,6 +55,7 @@ interface AgendaViewProps {
   initialCheckInResult?: CheckInResult | null;
   isSyncing?: boolean;
   firestoreError?: string | null;
+  authToken?: string | null;
   authUser?: AuthAccountSummary | null;
   onNavigate: (menuId: MenuId, submenuId: SubmenuId) => void;
   onAddAgenda: (payload: Omit<Agenda, 'id'>) => void;
@@ -190,6 +192,13 @@ function normalizeWhatsAppNumber(phone?: string): string | null {
   if (digits.startsWith('62')) return digits;
   if (digits.startsWith('0')) return `62${digits.slice(1)}`;
   return `62${digits}`;
+}
+
+function normalizeValidEmail(email?: string): string | null {
+  if (!email) return null;
+  const trimmed = email.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed)) return null;
+  return trimmed.toLowerCase();
 }
 
 
@@ -398,6 +407,7 @@ interface UndanganRecipient {
   peran: string;
   kategori: 'Anggota' | 'Pembina';
   noTelepon?: string;
+  email?: string;
 }
 
 export const AgendaView: React.FC<AgendaViewProps> = ({
@@ -406,6 +416,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   initialCheckInResult,
   isSyncing = false,
   firestoreError = null,
+  authToken = null,
   authUser = null,
   onNavigate,
   onAddAgenda,
@@ -445,6 +456,47 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [undanganCatatan, setUndanganCatatan] = useState('');
   const [recipientSearch, setRecipientSearch] = useState('');
   const [selectedRecipients, setSelectedRecipients] = useState<string[]>([]);
+  const [waGatewayConfigured, setWaGatewayConfigured] = useState(false);
+  const [waGatewayProvider, setWaGatewayProvider] = useState<string | null>(null);
+  const [isSendingWa, setIsSendingWa] = useState(false);
+  const [waDeliveryStatus, setWaDeliveryStatus] = useState<
+    Record<string, { status: 'sent' | 'opened' | 'failed'; detail?: string }>
+  >({});
+  const [emailGatewayConfigured, setEmailGatewayConfigured] = useState(false);
+  const [emailGatewayProvider, setEmailGatewayProvider] = useState<string | null>(null);
+  const [isSendingEmail, setIsSendingEmail] = useState(false);
+  const [emailDeliveryStatus, setEmailDeliveryStatus] = useState<
+    Record<string, { status: 'sent' | 'opened' | 'failed'; detail?: string }>
+  >({});
+
+  useEffect(() => {
+    if (!undanganModalOpen || !authToken) return;
+    let active = true;
+    fetch('/api/whatsapp/status', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { configured?: boolean; provider?: string | null } | null) => {
+        if (!active || !json) return;
+        setWaGatewayConfigured(Boolean(json.configured));
+        setWaGatewayProvider(json.provider ?? null);
+      })
+      .catch(() => undefined);
+
+    fetch('/api/email/status', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { configured?: boolean; provider?: string | null } | null) => {
+        if (!active || !json) return;
+        setEmailGatewayConfigured(Boolean(json.configured));
+        setEmailGatewayProvider(json.provider ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [undanganModalOpen, authToken]);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -458,6 +510,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         peran: `${a.golongan} ${a.tingkatan} · ${a.ambalan}`,
         kategori: 'Anggota',
         noTelepon: a.noTelepon,
+        email: a.email,
       });
     });
     data.pembina.forEach((pb) => {
@@ -468,6 +521,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         peran: [pb.jabatan || 'Pembina', unitInfo].filter(Boolean).join(' · '),
         kategori: 'Pembina',
         noTelepon: pb.noTelepon,
+        email: pb.email,
       });
     });
     return list;
@@ -480,7 +534,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         !q ||
         r.nama.toLowerCase().includes(q) ||
         r.peran.toLowerCase().includes(q) ||
-        (r.noTelepon ?? '').includes(q)
+        (r.noTelepon ?? '').includes(q) ||
+        (r.email ?? '').toLowerCase().includes(q)
     );
   }, [allRecipients, recipientSearch]);
 
@@ -488,6 +543,15 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     () => data.agenda.find((a) => a.nama === undanganAgendaName) ?? data.agenda[0] ?? null,
     [data.agenda, undanganAgendaName]
   );
+
+  const authAccountEmail =
+    authUser?.email && !authUser.email.toLowerCase().endsWith('.local')
+      ? normalizeValidEmail(authUser.email) || ''
+      : '';
+  const adminSenderName =
+    data.pengaturanAgenda.namaAdmin?.trim() || authUser?.username || 'Admin SIPRAMYA';
+  const adminSenderEmail =
+    normalizeValidEmail(data.pengaturanAgenda.emailAdmin) || authAccountEmail;
 
   const buildUndanganMessage = (recipientName?: string) => {
     const sapaan = recipientName ? `Salam Pramuka, ${recipientName}.` : 'Salam Pramuka.';
@@ -508,7 +572,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
       ? `\n\nCatatan:\n${selectedAgendaObj.catatan}`
       : '';
 
-    return `${sapaan}\n\nDengan hormat kami mengundang Kakak/Adik untuk menghadiri agenda ${data.pengaturanAgenda.namaGugusDepan}:\n${detailJadwal}${noteLine}\n\nTerima kasih atas kehadiran dan partisipasinya.`;
+    const senderSignature = `\n\nHormat kami,\n${adminSenderName}${
+      adminSenderEmail ? ` (${adminSenderEmail})` : ''
+    }\n${data.pengaturanAgenda.namaGugusDepan}`;
+
+    return `${sapaan}\n\nDengan hormat kami mengundang Kakak/Adik untuk menghadiri agenda ${data.pengaturanAgenda.namaGugusDepan}:\n${detailJadwal}${noteLine}\n\nTerima kasih atas kehadiran dan partisipasinya.${senderSignature}`;
   };
 
   const filteredPeserta = useMemo(() => {
@@ -888,6 +956,22 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 onChange={(e) => onUpdatePengaturan({ jabatanAdmin: e.target.value })}
                 className={inputClass}
               />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                Email Admin Pengirim (Atas Nama Pengiriman Undangan)
+              </label>
+              <input
+                type="email"
+                value={settings.emailAdmin ?? authAccountEmail}
+                onChange={(e) => onUpdatePengaturan({ emailAdmin: e.target.value })}
+                placeholder={authAccountEmail || 'admin@gugusdepan.sch.id'}
+                className={inputClass}
+              />
+              <p className="text-[11px] text-[#9C7683] mt-1">
+                Digunakan sebagai identitas pengirim &amp; alamat balasan (Reply-To) saat mengirim
+                undangan email kepada Anggota dan Pembina.
+              </p>
             </div>
           </div>
 
@@ -1271,6 +1355,10 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     setUndanganCatatan('');
     setRecipientSearch('');
     setSelectedRecipients([]);
+    setWaDeliveryStatus({});
+    setIsSendingWa(false);
+    setEmailDeliveryStatus({});
+    setIsSendingEmail(false);
     setUndanganModalOpen(true);
   };
 
@@ -1418,27 +1506,41 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         )}
       </Modal>
 
-      {/* Modal Buat Undangan WhatsApp */}
+      {/* Modal Buat Undangan WhatsApp & Email */}
       <Modal
         isOpen={undanganModalOpen}
-        title="Buat Undangan Kegiatan via WhatsApp"
+        title="Buat Undangan Kegiatan (WhatsApp & Email)"
         onClose={() => setUndanganModalOpen(false)}
-        maxWidthClass="max-w-2xl"
+        maxWidthClass="max-w-3xl"
       >
         <div className="space-y-4 text-sm">
-          <div>
-            <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Nama Agenda</label>
-            <select
-              value={undanganAgendaName}
-              onChange={(e) => setUndanganAgendaName(e.target.value)}
-              className={inputClass}
-            >
-              {data.agenda.map((ev) => (
-                <option key={ev.id} value={ev.nama}>
-                  {ev.nama} ({ev.tanggal})
-                </option>
-              ))}
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">Nama Agenda</label>
+              <select
+                value={undanganAgendaName}
+                onChange={(e) => setUndanganAgendaName(e.target.value)}
+                className={inputClass}
+              >
+                {data.agenda.map((ev) => (
+                  <option key={ev.id} value={ev.nama}>
+                    {ev.nama} ({ev.tanggal})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                Email Pengirim (Admin: {adminSenderName})
+              </label>
+              <input
+                type="email"
+                value={data.pengaturanAgenda.emailAdmin ?? authAccountEmail}
+                onChange={(e) => onUpdatePengaturan({ emailAdmin: e.target.value })}
+                placeholder={authAccountEmail || 'admin@gugusdepan.sch.id'}
+                className={inputClass}
+              />
+            </div>
           </div>
 
           <div>
@@ -1457,7 +1559,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               <label className="text-xs font-medium text-[#E5CDD5]">
                 Tabel Pilihan Penerima (Anggota &amp; Pembina)
               </label>
-              <div className="flex items-center gap-2 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
                 <button
                   type="button"
                   onClick={() =>
@@ -1470,6 +1572,20 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                   className="text-rose-300 hover:underline font-medium"
                 >
                   Pilih Semua (Ada WA)
+                </button>
+                <span className="text-[#5E3A47]">·</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedRecipients(
+                      allRecipients
+                        .filter((r) => Boolean(normalizeValidEmail(r.email)))
+                        .map((r) => r.key)
+                    )
+                  }
+                  className="text-rose-300 hover:underline font-medium"
+                >
+                  Pilih Semua (Ada Email)
                 </button>
                 <span className="text-[#5E3A47]">·</span>
                 <button
@@ -1488,7 +1604,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 type="text"
                 value={recipientSearch}
                 onChange={(e) => setRecipientSearch(e.target.value)}
-                placeholder="Cari nama anggota / pembina atau nomor WhatsApp..."
+                placeholder="Cari nama anggota / pembina, nomor WhatsApp, atau email..."
                 className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[#4E2231] bg-[#14050A] text-[#FAF2F5] placeholder:text-[#9C7683] text-xs focus:outline-none focus:border-[#C81E4B]"
               />
             </div>
@@ -1523,14 +1639,15 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                     </th>
                     <th className="py-2 px-2">Nama</th>
                     <th className="py-2 px-2">Kategori</th>
-                    <th className="py-2 px-2">Keterangan</th>
-                    <th className="py-2 px-3 text-right">No. WhatsApp</th>
+                    <th className="py-2 px-2">No. WhatsApp</th>
+                    <th className="py-2 px-2">Email</th>
+                    <th className="py-2 px-3 text-right">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#2B1019]">
                   {filteredRecipients.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-6 px-4 text-center text-[#9C7683]">
+                      <td colSpan={6} className="py-6 px-4 text-center text-[#9C7683]">
                         Tidak ada data anggota atau pembina yang sesuai pencarian.
                       </td>
                     </tr>
@@ -1538,6 +1655,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                     filteredRecipients.map((r) => {
                       const checked = selectedRecipients.includes(r.key);
                       const hasWa = Boolean(normalizeWhatsAppNumber(r.noTelepon));
+                      const validEmail = normalizeValidEmail(r.email);
+                      const waDeliv = waDeliveryStatus[r.key];
+                      const emailDeliv = emailDeliveryStatus[r.key];
                       return (
                         <tr
                           key={r.key}
@@ -1555,8 +1675,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                               className="w-4 h-4 accent-[#800020]"
                             />
                           </td>
-                          <td className="py-2.5 px-2 font-medium text-white whitespace-nowrap">
-                            {r.nama}
+                          <td className="py-2.5 px-2">
+                            <div className="font-medium text-white whitespace-nowrap">{r.nama}</div>
+                            <div className="text-[10px] text-[#9C7683] max-w-[180px] truncate">
+                              {r.peran}
+                            </div>
                           </td>
                           <td className="py-2.5 px-2 whitespace-nowrap">
                             <span
@@ -1569,15 +1692,63 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                               {r.kategori}
                             </span>
                           </td>
-                          <td className="py-2.5 px-2 text-[11px] text-[#9C7683] max-w-[180px] truncate">
-                            {r.peran}
-                          </td>
                           <td
-                            className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                            className={`py-2.5 px-2 font-mono tabular-nums whitespace-nowrap ${
                               hasWa ? 'text-emerald-400' : 'text-[#7A5662]'
                             }`}
                           >
                             {r.noTelepon || 'Belum ada WA'}
+                          </td>
+                          <td
+                            className={`py-2.5 px-2 max-w-[175px] truncate ${
+                              validEmail ? 'text-sky-300' : 'text-[#7A5662]'
+                            }`}
+                            title={validEmail || undefined}
+                          >
+                            {validEmail || 'Belum ada email'}
+                          </td>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                              {waDeliv?.status === 'sent' && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
+                                  WA ✓
+                                </span>
+                              )}
+                              {waDeliv?.status === 'opened' && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
+                                  WA Dibuka ✓
+                                </span>
+                              )}
+                              {waDeliv?.status === 'failed' && (
+                                <span
+                                  title={waDeliv.detail}
+                                  className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold"
+                                >
+                                  WA Gagal
+                                </span>
+                              )}
+                              {emailDeliv?.status === 'sent' && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 font-semibold">
+                                  Email ✓
+                                </span>
+                              )}
+                              {emailDeliv?.status === 'opened' && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 font-semibold">
+                                  Email Dibuka ✓
+                                </span>
+                              )}
+                              {emailDeliv?.status === 'failed' && (
+                                <span
+                                  title={emailDeliv.detail}
+                                  className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold"
+                                >
+                                  Email Gagal
+                                </span>
+                              )}
+                              {!waDeliv && !emailDeliv && (
+                                <span className="text-[10px] text-[#7A5662]">-</span>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1619,59 +1790,366 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                   Boolean(item.waDigits)
               );
 
+            const validEmailRecipients = selectedRecipientObjects
+              .map((rec) => ({
+                rec,
+                emailAddress: normalizeValidEmail(rec.email),
+              }))
+              .filter(
+                (item): item is { rec: UndanganRecipient; emailAddress: string } =>
+                  Boolean(item.emailAddress)
+              );
+
             const missingWaCount = selectedRecipientObjects.length - validRecipients.length;
-            const bulkWaUrl =
-              validRecipients.length === 1
-                ? `https://wa.me/${validRecipients[0].waDigits}?text=${encodeURIComponent(
-                    buildUndanganMessage(validRecipients[0].rec.nama)
-                  )}`
-                : `https://wa.me/?text=${encodeURIComponent(buildUndanganMessage())}`;
+            const missingEmailCount =
+              selectedRecipientObjects.length - validEmailRecipients.length;
+
+            const openedCount = validRecipients.filter(
+              (v) =>
+                waDeliveryStatus[v.rec.key]?.status === 'opened' ||
+                waDeliveryStatus[v.rec.key]?.status === 'sent'
+            ).length;
+            const nextDirectTarget =
+              validRecipients.find(
+                (v) =>
+                  waDeliveryStatus[v.rec.key]?.status !== 'opened' &&
+                  waDeliveryStatus[v.rec.key]?.status !== 'sent'
+              ) ?? validRecipients[0];
+
+            const directWaUrl = nextDirectTarget
+              ? `https://wa.me/${nextDirectTarget.waDigits}?text=${encodeURIComponent(
+                  buildUndanganMessage(nextDirectTarget.rec.nama)
+                )}`
+              : '';
+
+            const emailSubject = `Undangan Kegiatan ${
+              selectedAgendaObj?.nama || undanganAgendaName || 'Pramuka'
+            } — ${data.pengaturanAgenda.namaGugusDepan}`;
+            const plainInvitationBody = buildUndanganMessage();
+            const mailtoUrl = (() => {
+              if (validEmailRecipients.length === 0) return '';
+              const primaryTo = validEmailRecipients[0].emailAddress;
+              const bccOthers = validEmailRecipients
+                .slice(1)
+                .map((item) => item.emailAddress)
+                .join(',');
+              const params = new URLSearchParams();
+              if (bccOthers) params.set('bcc', bccOthers);
+              params.set('subject', emailSubject);
+              params.set('body', plainInvitationBody);
+              return `mailto:${encodeURIComponent(primaryTo)}?${params
+                .toString()
+                .replace(/\+/g, '%20')}`;
+            })();
+
+            const handleSendAllViaGateway = async () => {
+              if (!authToken || validRecipients.length === 0 || isSendingWa) return;
+              setIsSendingWa(true);
+              try {
+                const res = await fetch('/api/whatsapp/send-invitations', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${authToken}`,
+                  },
+                  body: JSON.stringify({
+                    agendaName: selectedAgendaObj?.nama || undanganAgendaName,
+                    defaultMessage: buildUndanganMessage(),
+                    recipients: validRecipients.map((v) => ({
+                      key: v.rec.key,
+                      nama: v.rec.nama,
+                      kategori: v.rec.kategori,
+                      phone: v.waDigits,
+                      message: buildUndanganMessage(v.rec.nama),
+                    })),
+                  }),
+                });
+                const json = (await res.json().catch(() => ({}))) as {
+                  ok?: boolean;
+                  configured?: boolean;
+                  sentCount?: number;
+                  failedCount?: number;
+                  error?: string;
+                  results?: Array<{
+                    key: string;
+                    status: 'sent' | 'failed';
+                    detail?: string;
+                  }>;
+                };
+
+                if (json.configured === false) {
+                  setWaGatewayConfigured(false);
+                  onNotify(
+                    'Gateway WhatsApp server belum aktif; gunakan tombol kirim langsung ke nomor tujuan.',
+                    'info'
+                  );
+                  return;
+                }
+
+                if (Array.isArray(json.results)) {
+                  setWaDeliveryStatus((prev) => {
+                    const next = { ...prev };
+                    for (const r of json.results!) {
+                      next[r.key] = { status: r.status, detail: r.detail };
+                    }
+                    return next;
+                  });
+                }
+
+                if (res.ok && json.ok) {
+                  onNotify(
+                    `Undangan otomatis terkirim ke ${json.sentCount ?? validRecipients.length} nomor WhatsApp.${
+                      json.failedCount ? ` (${json.failedCount} gagal)` : ''
+                    }`,
+                    'success'
+                  );
+                } else {
+                  onNotify(
+                    json.error || 'Sebagian atau seluruh pengiriman WhatsApp gagal.',
+                    'error'
+                  );
+                }
+              } catch {
+                onNotify('Koneksi ke server WhatsApp gagal.', 'error');
+              } finally {
+                setIsSendingWa(false);
+              }
+            };
+
+            const handleSendAllViaEmail = async () => {
+              if (!authToken || validEmailRecipients.length === 0 || isSendingEmail) return;
+              setIsSendingEmail(true);
+              try {
+                const res = await fetch('/api/email/send-invitations', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${authToken}`,
+                  },
+                  body: JSON.stringify({
+                    agendaName: selectedAgendaObj?.nama || undanganAgendaName,
+                    tanggal: selectedAgendaObj?.tanggal || '',
+                    waktu: selectedAgendaObj?.waktu || '',
+                    lokasi: selectedAgendaObj?.lokasi || '',
+                    catatan: undanganCatatan.trim() || selectedAgendaObj?.catatan || '',
+                    namaGugusDepan: data.pengaturanAgenda.namaGugusDepan,
+                    senderName: adminSenderName,
+                    senderEmail: adminSenderEmail || undefined,
+                    defaultMessage: plainInvitationBody,
+                    recipients: validEmailRecipients.map((v) => ({
+                      key: v.rec.key,
+                      nama: v.rec.nama,
+                      kategori: v.rec.kategori,
+                      email: v.emailAddress,
+                      message: buildUndanganMessage(v.rec.nama),
+                    })),
+                  }),
+                });
+                const json = (await res.json().catch(() => ({}))) as {
+                  ok?: boolean;
+                  configured?: boolean;
+                  senderEmail?: string | null;
+                  sentCount?: number;
+                  failedCount?: number;
+                  error?: string;
+                  results?: Array<{
+                    key: string;
+                    status: 'sent' | 'failed';
+                    detail?: string;
+                  }>;
+                };
+
+                if (json.configured === false) {
+                  setEmailGatewayConfigured(false);
+                  onNotify(
+                    'Layanan email server belum aktif; gunakan tombol aplikasi email.',
+                    'info'
+                  );
+                  return;
+                }
+
+                if (Array.isArray(json.results)) {
+                  setEmailDeliveryStatus((prev) => {
+                    const next = { ...prev };
+                    for (const r of json.results!) {
+                      next[r.key] = { status: r.status, detail: r.detail };
+                    }
+                    return next;
+                  });
+                }
+
+                if (res.ok && json.ok) {
+                  const usedSender = json.senderEmail || adminSenderEmail || adminSenderName;
+                  onNotify(
+                    `Undangan berhasil dikirim ke ${json.sentCount ?? validEmailRecipients.length} email atas nama ${usedSender}.${
+                      json.failedCount ? ` (${json.failedCount} gagal)` : ''
+                    }`,
+                    'success'
+                  );
+                } else {
+                  onNotify(
+                    json.error || 'Sebagian atau seluruh pengiriman email gagal.',
+                    'error'
+                  );
+                }
+              } catch {
+                onNotify('Koneksi ke server email gagal.', 'error');
+              } finally {
+                setIsSendingEmail(false);
+              }
+            };
 
             return (
-              <div className="rounded-xl border border-[#3D1A26] bg-[#14050A] p-3.5 space-y-2.5">
+              <div className="rounded-xl border border-[#3D1A26] bg-[#14050A] p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-emerald-400">
-                    {validRecipients.length} penerima siap dikirim
-                    {missingWaCount > 0 ? ` (${missingWaCount} belum memiliki No. WA)` : ''}
+                    WA: {validRecipients.length} siap
+                    {missingWaCount > 0 ? ` (${missingWaCount} kosong)` : ''}
+                    <span className="text-[#5E3A47] mx-2">|</span>
+                    <span className="text-sky-300">
+                      Email: {validEmailRecipients.length} siap
+                      {missingEmailCount > 0 ? ` (${missingEmailCount} kosong)` : ''}
+                    </span>
                   </span>
                   <span className="text-[11px] text-[#B894A1] truncate max-w-xs">
-                    {validRecipients.map((v) => v.rec.nama).join(', ')}
+                    {selectedRecipientObjects.map((r) => r.nama).join(', ')}
                   </span>
                 </div>
 
-                {validRecipients.length > 0 ? (
-                  <a
-                    href={bulkWaUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={async () => {
-                      const summaryText = `${buildUndanganMessage()}\n\nDaftar Penerima (${validRecipients.length}):\n${validRecipients
-                        .map((v) => `- ${v.rec.nama} (${v.rec.kategori}): +${v.waDigits}`)
-                        .join('\n')}`;
-                      await copyJSONToClipboard(summaryText);
-                      onNotify(
-                        `Membuka WhatsApp untuk mengirim ke ${validRecipients.length} penerima & daftar nomor telah disalin.`,
-                        'success'
-                      );
-                    }}
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs sm:text-sm font-semibold transition-colors"
-                  >
-                    <MessageCircle className="w-4 h-4 shrink-0" />
-                    <span>
-                      Kirim Undangan WhatsApp ke Semua ({validRecipients.length} Penerima)
-                    </span>
-                    <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" />
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#2C101A] text-[#9C7683] text-xs font-semibold cursor-not-allowed"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>Penerima yang dipilih belum memiliki nomor WhatsApp</span>
-                  </button>
-                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {/* Tombol Kirim WhatsApp */}
+                  <div>
+                    {validRecipients.length === 0 ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#2C101A] text-[#9C7683] text-xs font-semibold cursor-not-allowed"
+                      >
+                        <MessageCircle className="w-4 h-4 shrink-0" />
+                        <span>Tidak ada No. WhatsApp terpilih</span>
+                      </button>
+                    ) : waGatewayConfigured ? (
+                      <button
+                        type="button"
+                        disabled={isSendingWa}
+                        onClick={handleSendAllViaGateway}
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white text-xs font-semibold transition-colors"
+                      >
+                        <Send className="w-4 h-4 shrink-0" />
+                        <span>
+                          {isSendingWa
+                            ? 'Mengirim Otomatis via WA...'
+                            : `Kirim WhatsApp ke Semua (${validRecipients.length})`}
+                        </span>
+                      </button>
+                    ) : (
+                      <a
+                        href={directWaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => {
+                          const targetKey = nextDirectTarget.rec.key;
+                          const targetName = nextDirectTarget.rec.nama;
+                          const targetPhone = nextDirectTarget.waDigits;
+                          window.setTimeout(() => {
+                            setWaDeliveryStatus((prev) => ({
+                              ...prev,
+                              [targetKey]: { status: 'opened', detail: `+${targetPhone}` },
+                            }));
+                          }, 80);
+                          onNotify(
+                            `Membuka chat WhatsApp langsung ke ${targetName} (+${targetPhone}) tanpa memilih ulang kontak.`,
+                            'success'
+                          );
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold transition-colors"
+                      >
+                        <MessageCircle className="w-4 h-4 shrink-0" />
+                        <span className="truncate">
+                          {validRecipients.length === 1
+                            ? `Kirim WhatsApp ke ${nextDirectTarget.rec.nama}`
+                            : openedCount < validRecipients.length
+                            ? `Kirim WA ke ${nextDirectTarget.rec.nama} (${openedCount + 1}/${
+                                validRecipients.length
+                              })`
+                            : `Semua ${validRecipients.length} WA Dibuka ✓ (Ulangi)`}
+                        </span>
+                        <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" />
+                      </a>
+                    )}
+                  </div>
+
+                  {/* Tombol Kirim Email */}
+                  <div>
+                    {validEmailRecipients.length === 0 ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#2C101A] text-[#9C7683] text-xs font-semibold cursor-not-allowed"
+                      >
+                        <Mail className="w-4 h-4 shrink-0" />
+                        <span>Tidak ada Email terpilih</span>
+                      </button>
+                    ) : emailGatewayConfigured ? (
+                      <button
+                        type="button"
+                        disabled={isSendingEmail}
+                        onClick={handleSendAllViaEmail}
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-600 disabled:opacity-60 text-white text-xs font-semibold transition-colors"
+                      >
+                        <Mail className="w-4 h-4 shrink-0" />
+                        <span>
+                          {isSendingEmail
+                            ? 'Mengirim Email...'
+                            : `Kirim via Email (${validEmailRecipients.length} Penerima)`}
+                        </span>
+                      </button>
+                    ) : (
+                      <a
+                        href={mailtoUrl}
+                        onClick={() => {
+                          const keys = validEmailRecipients.map((v) => ({
+                            key: v.rec.key,
+                            email: v.emailAddress,
+                          }));
+                          window.setTimeout(() => {
+                            setEmailDeliveryStatus((prev) => {
+                              const next = { ...prev };
+                              for (const item of keys) {
+                                next[item.key] = { status: 'opened', detail: item.email };
+                              }
+                              return next;
+                            });
+                          }, 80);
+                          onNotify(
+                            `Membuka aplikasi email dengan ${validEmailRecipients.length} alamat penerima terpilih.`,
+                            'success'
+                          );
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-600 text-white text-xs font-semibold transition-colors"
+                      >
+                        <Mail className="w-4 h-4 shrink-0" />
+                        <span>
+                          Kirim via Email ({validEmailRecipients.length} Penerima)
+                        </span>
+                        <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-[#B894A1] leading-relaxed">
+                  {waGatewayConfigured
+                    ? `WA Gateway (${waGatewayProvider?.toUpperCase() || 'SERVER'}) aktif · `
+                    : 'WA menuju langsung ke nomor tujuan tanpa memilih ulang kontak · '}
+                  {emailGatewayConfigured
+                    ? `Email dikirim atas nama ${adminSenderName}${
+                        adminSenderEmail ? ` (${adminSenderEmail})` : ''
+                      } via ${emailGatewayProvider?.toUpperCase() || 'SERVER'}.`
+                    : `Email membuka draf atas nama ${adminSenderName}${
+                        adminSenderEmail ? ` (${adminSenderEmail})` : ''
+                      } ke seluruh penerima terpilih.`}
+                </p>
               </div>
             );
           })()}

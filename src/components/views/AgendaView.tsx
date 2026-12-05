@@ -3,16 +3,20 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  Cloud,
   Copy,
   Download,
   ExternalLink,
+  KeyRound,
   MessageCircle,
   Moon,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
+  ShieldCheck,
   Sun,
   Trash2,
   Upload,
@@ -30,10 +34,27 @@ import { copyJSONToClipboard, downloadJSON } from '../../utils/exportUtils';
 import { Modal } from '../Modal';
 import { CheckInQrPanel } from './CheckInQrPanel';
 
+export interface AuthAccountSummary {
+  username: string;
+  email: string;
+  role: string;
+  isEnvAdmin?: boolean;
+}
+
+export interface UpdateAuthAccountPayload {
+  currentPassword: string;
+  newUsername?: string;
+  newEmail?: string;
+  newPassword?: string;
+}
+
 interface AgendaViewProps {
   activeSubmenu: SubmenuId;
   data: SipramukaData;
   initialCheckInResult?: CheckInResult | null;
+  isSyncing?: boolean;
+  firestoreError?: string | null;
+  authUser?: AuthAccountSummary | null;
   onNavigate: (menuId: MenuId, submenuId: SubmenuId) => void;
   onAddAgenda: (payload: Omit<Agenda, 'id'>) => void;
   onUpdateAgenda: (id: number, updates: Partial<Agenda>) => void;
@@ -46,10 +67,14 @@ interface AgendaViewProps {
   onDeletePeserta: (id: number) => void;
   onCheckInByCode: (kodeOrNta: string) => CheckInResult;
   onUndoCheckIn: (id: number) => void;
+  onOpenKtaPopup?: (rawCode: string, scannedAt?: string) => void;
   onUpdatePengaturan: (updates: Partial<PengaturanAgenda>) => void;
   onImportBackup: (jsonText: string) => boolean;
   onResetSeed: () => void;
   onSyncGas: (url?: string) => void;
+  onUpdateAuthAccount?: (
+    payload: UpdateAuthAccountPayload
+  ) => Promise<{ ok: boolean; error?: string }>;
   onNotify: (msg: string, type: 'success' | 'error' | 'info') => void;
 }
 
@@ -379,6 +404,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   activeSubmenu,
   data,
   initialCheckInResult,
+  isSyncing = false,
+  firestoreError = null,
+  authUser = null,
   onNavigate,
   onAddAgenda,
   onUpdateAgenda,
@@ -387,10 +415,12 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   onDeletePeserta,
   onCheckInByCode,
   onUndoCheckIn,
+  onOpenKtaPopup,
   onUpdatePengaturan,
   onImportBackup,
   onResetSeed,
   onSyncGas,
+  onUpdateAuthAccount,
   onNotify,
 }) => {
   const [search, setSearch] = useState('');
@@ -400,6 +430,14 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [editingAcara, setEditingAcara] = useState<Agenda | null>(null);
   const [pesertaModalOpen, setPesertaModalOpen] = useState(false);
   const [showGasSnippet, setShowGasSnippet] = useState(false);
+
+  // Account credentials form state
+  const [accountUsername, setAccountUsername] = useState(authUser?.username ?? '');
+  const [accountEmail, setAccountEmail] = useState(authUser?.email ?? '');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [savingAccount, setSavingAccount] = useState(false);
 
   // Undangan WhatsApp Modal state
   const [undanganModalOpen, setUndanganModalOpen] = useState(false);
@@ -714,6 +752,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         initialResult={initialCheckInResult}
         onCheckInByCode={onCheckInByCode}
         onUndoCheckIn={onUndoCheckIn}
+        onOpenKtaPopup={onOpenKtaPopup}
         onNotify={onNotify}
       />
     );
@@ -790,9 +829,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
 
         <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 space-y-5">
           <div>
-            <h2 className="font-semibold text-white">Identitas Gugus Depan & Modul Agenda</h2>
+            <h2 className="font-semibold text-white">Identitas Gugus Depan &amp; Modul Agenda</h2>
             <p className="text-xs text-[#B894A1] mt-0.5">
-              Seluruh perubahan disimpan otomatis ke penyimpanan lokal peramban.
+              Seluruh perubahan disimpan dan disinkronkan secara real-time ke Firebase Cloud
+              Firestore (project <span className="font-mono text-white">siramya</span>) di semua
+              perangkat.
             </p>
           </div>
 
@@ -943,11 +984,212 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           )}
         </div>
 
+        {/* Akun Login & Keamanan */}
+        {authUser && onUpdateAuthAccount && (
+          <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-[#800020]/30 border border-[#B91C4A]/35 flex items-center justify-center text-rose-300">
+                  <KeyRound className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="font-semibold text-white">Akun Masuk &amp; Keamanan</h2>
+                  <p className="text-xs text-[#B894A1]">
+                    Ubah username, alamat email, atau kata sandi masuk dashboard SIPRAMYA.
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>{authUser.username}</span>
+              </span>
+            </div>
+
+            {authUser.isEnvAdmin ? (
+              <div className="rounded-lg border border-[#3D1A26] bg-[#16070C] p-3.5 text-xs text-[#DFC7CF]">
+                Anda sedang masuk menggunakan kredensial Environment Variables (
+                <code className="font-mono">ADMIN_USERNAME</code> /{' '}
+                <code className="font-mono">ADMIN_PASSCODE</code>). Gunakan tab Daftar untuk
+                membuat akun berbasis email OTP jika ingin mengelola kredensial langsung di
+                aplikasi.
+              </div>
+            ) : (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!currentPassword) {
+                    onNotify('Masukkan kata sandi saat ini untuk konfirmasi.', 'error');
+                    return;
+                  }
+                  if (newPassword && newPassword.length < 6) {
+                    onNotify('Kata sandi baru minimal 6 karakter.', 'error');
+                    return;
+                  }
+                  if (newPassword && newPassword !== confirmNewPassword) {
+                    onNotify('Konfirmasi kata sandi baru belum cocok.', 'error');
+                    return;
+                  }
+                  setSavingAccount(true);
+                  const res = await onUpdateAuthAccount({
+                    currentPassword,
+                    newUsername: accountUsername.trim() || undefined,
+                    newEmail: accountEmail.trim() || undefined,
+                    newPassword: newPassword || undefined,
+                  });
+                  setSavingAccount(false);
+                  if (res.ok) {
+                    setCurrentPassword('');
+                    setNewPassword('');
+                    setConfirmNewPassword('');
+                    onNotify('Kredensial akun berhasil diperbarui.', 'success');
+                  } else {
+                    onNotify(res.error || 'Gagal memperbarui kredensial akun.', 'error');
+                  }
+                }}
+                className="space-y-4 text-sm"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                      Username Baru
+                    </label>
+                    <input
+                      type="text"
+                      value={accountUsername}
+                      onChange={(e) => setAccountUsername(e.target.value)}
+                      placeholder={authUser.username}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                      Email Baru
+                    </label>
+                    <input
+                      type="email"
+                      value={accountEmail}
+                      onChange={(e) => setAccountEmail(e.target.value)}
+                      placeholder={authUser.email}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                      Kata Sandi Baru (Opsional)
+                    </label>
+                    <input
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Kosongkan jika tidak mengubah sandi"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                      Konfirmasi Kata Sandi Baru
+                    </label>
+                    <input
+                      type="password"
+                      value={confirmNewPassword}
+                      onChange={(e) => setConfirmNewPassword(e.target.value)}
+                      placeholder="Ulangi kata sandi baru"
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-[#331520] flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                  <div className="flex-1 max-w-sm">
+                    <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                      Kata Sandi Saat Ini (Wajib Konfirmasi)
+                    </label>
+                    <input
+                      required
+                      type="password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="Masukkan kata sandi saat ini"
+                      className={inputClass}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={savingAccount}
+                    className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap"
+                  >
+                    {savingAccount ? 'Menyimpan...' : 'Simpan Perubahan Akun'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
+
+        {/* Status Sinkronisasi Cloud Firestore */}
+        <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                <Cloud className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="font-semibold text-white">
+                  Firebase Cloud Firestore (<span className="font-mono">siramya</span>)
+                </h2>
+                <p className="text-xs text-[#B894A1] mt-0.5">
+                  {firestoreError
+                    ? `Gangguan sinkronisasi: ${firestoreError}`
+                    : 'Sinkronisasi real-time aktif. Data tidak ditimpa template saat aplikasi dimuat.'}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={isSyncing}
+              onClick={() => onSyncGas('')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{isSyncing ? 'Menyinkronkan...' : 'Sinkronkan Firestore'}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
+            <div className="rounded-lg border border-[#3D1A26] bg-[#16070C] px-3 py-2">
+              <div className="text-[#9C7683]">Pengurus &amp; Pembina</div>
+              <div className="font-mono font-semibold text-white mt-0.5">
+                {data.pengurus.length} / {data.pembina.length}
+              </div>
+            </div>
+            <div className="rounded-lg border border-[#3D1A26] bg-[#16070C] px-3 py-2">
+              <div className="text-[#9C7683]">Anggota &amp; Org</div>
+              <div className="font-mono font-semibold text-white mt-0.5">
+                {data.anggota.length} / {data.organisasi.length}
+              </div>
+            </div>
+            <div className="rounded-lg border border-[#3D1A26] bg-[#16070C] px-3 py-2">
+              <div className="text-[#9C7683]">Inventaris</div>
+              <div className="font-mono font-semibold text-white mt-0.5">
+                {data.inventaris.length} item
+              </div>
+            </div>
+            <div className="rounded-lg border border-[#3D1A26] bg-[#16070C] px-3 py-2">
+              <div className="text-[#9C7683]">Agenda &amp; Peserta</div>
+              <div className="font-mono font-semibold text-white mt-0.5">
+                {data.agenda.length} / {data.pesertaAgenda.length}
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="font-semibold text-white">Cadangan & Pemulihan Database</h2>
+            <h2 className="font-semibold text-white">Cadangan &amp; Pemulihan Database (JSON)</h2>
             <p className="text-xs text-[#B894A1] mt-0.5">
-              Unduh seluruh data SIPRAMUKA sebagai JSON atau pulihkan dari file cadangan.
+              Unduh seluruh data SIPRAMYA sebagai JSON atau pulihkan cadangan langsung ke Cloud
+              Firestore.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -960,7 +1202,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-xs font-semibold text-[#F8EEF1]"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Unduh Backup</span>
+              <span>Unduh Backup JSON</span>
             </button>
 
             <input
@@ -992,11 +1234,19 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
 
             <button
               type="button"
-              onClick={onResetSeed}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    'Muat ulang data template awal ke Cloud Firestore? Tindakan ini akan menimpa koleksi Firestore saat ini dengan data template.'
+                  )
+                ) {
+                  onResetSeed();
+                }
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-900/70 text-rose-400 hover:bg-rose-950/60 text-xs font-semibold"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset Data Awal</span>
+              <span>Muat Template Awal</span>
             </button>
           </div>
         </div>

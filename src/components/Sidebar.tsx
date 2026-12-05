@@ -63,6 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSearch,
   onOpenHelp,
   onCloseMobile,
+  onLogout,
 }) => {
   const isHomeActive = activeMenu === 'dashboard' && activeSubmenu === 'ringkasan';
 
@@ -227,6 +228,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <ChevronsUpDown className="w-3.5 h-3.5 text-[#9C7683] shrink-0" />
           </button>
+
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              title="Keluar dari akun"
+              aria-label="Keluar dari akun"
+              className="p-2 rounded-lg border border-[#3D1A26] bg-[#230C15] hover:bg-[#3A1523] text-[#C8A6B1] hover:text-white transition-colors shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </aside>
     </>

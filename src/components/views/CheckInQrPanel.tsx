@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  IdCard,
   ImagePlus,
   ScanLine,
   VideoOff,
@@ -26,6 +27,7 @@ interface CheckInQrPanelProps {
   initialResult?: CheckInResult | null;
   onCheckInByCode: (kodeOrNta: string) => CheckInResult;
   onUndoCheckIn: (pesertaId: number) => void;
+  onOpenKtaPopup?: (rawCode: string, scannedAt?: string) => void;
   onNotify: (msg: string, type: 'success' | 'error' | 'info') => void;
 }
 
@@ -39,13 +41,12 @@ declare global {
   }
 }
 
-
-
 export const CheckInQrPanel: React.FC<CheckInQrPanelProps> = ({
   namaGugusDepan,
   initialResult,
   onCheckInByCode,
   onUndoCheckIn,
+  onOpenKtaPopup,
   onNotify,
 }) => {
   const [manualInput, setManualInput] = useState('');
@@ -82,8 +83,8 @@ export const CheckInQrPanel: React.FC<CheckInQrPanelProps> = ({
 
   const checkInLinkTemplate =
     typeof window !== 'undefined'
-      ? `${window.location.origin}/?checkin={NO_NTA_ATAU_KODE}`
-      : 'https://sipramuka.app/?checkin={NO_NTA_ATAU_KODE}';
+      ? `${window.location.origin}/?kta={NO_NTA_ATAU_KODE}`
+      : 'https://sipramuka.app/?kta={NO_NTA_ATAU_KODE}';
 
   useEffect(() => {
     if (initialResult) {
@@ -142,9 +143,13 @@ export const CheckInQrPanel: React.FC<CheckInQrPanelProps> = ({
         ...prev,
       ]);
 
+      if (onOpenKtaPopup) {
+        onOpenKtaPopup(enriched.nta || rawCode, nowLabel);
+      }
+
       return enriched;
     },
-    [onCheckInByCode]
+    [onCheckInByCode, onOpenKtaPopup]
   );
 
   const stopCamera = useCallback(() => {
@@ -622,14 +627,14 @@ export const CheckInQrPanel: React.FC<CheckInQrPanelProps> = ({
           </form>
         </div>
 
-        {/* Card 3: Tautan Check-in QR via Kamera HP / Google Lens */}
+        {/* Card 3: Tautan QR KTA & Check-in via Kamera HP / Google Lens */}
         <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-5 space-y-3">
           <h3 className="text-sm font-semibold text-white">
-            Tautan Check-in QR via Kamera HP / Google Lens
+            Tautan QR KTA &amp; Check-in via Kamera HP / Google Lens
           </h3>
           <p className="text-xs text-[#B894A1] leading-relaxed">
-            Setiap QR pada kartu mengarah ke tautan check-in berikut. Petugas dapat memindai kartu
-            menggunakan kamera HP dan langsung mengonfirmasi kehadiran.
+            Setiap QR pada KTA Virtual mengarah ke tautan profil berikut. Saat dipindai dengan
+            kamera HP atau scanner ini, Pop-up View Informasi KTA akan langsung ditampilkan.
           </p>
           <div className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg border border-[#3D1A26] bg-[#16070C] px-3.5 py-2.5">
             <code className="flex-1 text-xs font-mono text-[#E5CDD5] truncate">
@@ -695,9 +700,26 @@ export const CheckInQrPanel: React.FC<CheckInQrPanelProps> = ({
 
           {lastResult && lastResult.success && (
             <div className="space-y-4">
-              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>Data Terverifikasi Valid · Kartu Tanda Anggota (KTA)</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>Data Terverifikasi Valid · Kartu Tanda Anggota (KTA)</span>
+                </div>
+                {onOpenKtaPopup && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenKtaPopup(
+                        lastResult.nta || lastResult.kodeTiket || '',
+                        lastResult.waktu
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold"
+                  >
+                    <IdCard className="w-3.5 h-3.5" />
+                    <span>Buka Pop-up Info KTA</span>
+                  </button>
+                )}
               </div>
 
               <KartuAnggotaVirtual
@@ -744,7 +766,15 @@ export const CheckInQrPanel: React.FC<CheckInQrPanelProps> = ({
                   >
                     <button
                       type="button"
-                      onClick={() => setLastResult(entry.result)}
+                      onClick={() => {
+                        setLastResult(entry.result);
+                        if (onOpenKtaPopup && entry.result.success) {
+                          onOpenKtaPopup(
+                            entry.result.nta || entry.code,
+                            entry.waktu
+                          );
+                        }
+                      }}
                       className="min-w-0 flex-1 text-left"
                     >
                       <div className="text-sm font-semibold text-white truncate">

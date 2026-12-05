@@ -1,0 +1,275 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  setDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  DATA_COLLECTION_KEYS,
+  DataCollectionKey,
+  db,
+  FIRESTORE_COLLECTIONS,
+} from '../lib/firebase';
+import { PengaturanAgenda, SipramukaData } from '../types/sipramuka';
+
+const MAX_FIRESTORE_STRING_BYTES = 700_000;
+
+/**
+ * Strip undefined values recursively so Firestore setDoc/updateDoc never throws
+ * on undefined optional properties, and guard oversized string payloads.
+ */
+export function sanitizeFirestoreValue<T>(value: T): T {
+  if (value === null || value === undefined) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => sanitizeFirestoreValue(item)) as unknown as T;
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (val === undefined) continue;
+      if (typeof val === 'string' && val.length > MAX_FIRESTORE_STRING_BYTES) {
+        // Guard against > 1MB Firestore document limit
+        continue;
+      }
+      out[key] = sanitizeFirestoreValue(val);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+/**
+ * Compress large base64 data URLs (except SVG) so photo/logo uploads fit safely
+ * inside a Firestore 1MB document alongside member fields.
+ */
+export async function compressImageDataUrlForFirestore(dataUrl: string): Promise<string> {
+  if (!dataUrl || !dataUrl.startsWith('data:image/') || dataUrl.startsWith('data:image/svg')) {
+    return dataUrl;
+  }
+  if (dataUrl.length <= 450_000) {
+    return dataUrl;
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxDim = 900;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const isPng = dataUrl.startsWith('data:image/png');
+        const compressed = canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.82);
+        if (compressed.length > 650_000) {
+          resolve(canvas.toDataURL('image/jpeg', 0.72));
+        } else {
+          resolve(compressed);
+        }
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+/**
+ * Returns true ONLY if EVERY Firestore collection and pengaturan/default document
+ * are completely empty. Prevents overwriting existing Firestore data with templates.
+ */
+export async function checkIfFirestoreCompletelyEmpty(): Promise<boolean> {
+  const settingsSnap = await getDoc(doc(db, FIRESTORE_COLLECTIONS.pengaturan, 'default'));
+  if (settingsSnap.exists()) {
+    return false;
+  }
+
+  const snaps = await Promise.all(
+    DATA_COLLECTION_KEYS.map((colKey) =>
+      getDocs(query(collection(db, FIRESTORE_COLLECTIONS[colKey]), limit(1)))
+    )
+  );
+
+  return snaps.every((snap) => snap.empty);
+}
+
+interface BatchWriteOp {
+  type: 'set' | 'delete';
+  col: string;
+  id: string;
+  data?: Record<string, unknown>;
+}
+
+async function commitOperationsInChunks(ops: BatchWriteOp[]): Promise<void> {
+  const CHUNK_SIZE = 380;
+  for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+    const slice = ops.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const op of slice) {
+      const ref = doc(db, op.col, op.id);
+      if (op.type === 'delete') {
+        batch.delete(ref);
+      } else if (op.data) {
+        batch.set(ref, sanitizeFirestoreValue(op.data));
+      }
+    }
+    await batch.commit();
+  }
+}
+
+/**
+ * Writes an entire SipramukaData dataset to Firestore collections, clearing stale
+ * documents that are no longer present in the incoming dataset.
+ * Used ONLY for:
+ *  - Initial seeding when Firestore is 100% empty
+ *  - Explicit "Pulihkan JSON" backup import
+ *  - Explicit "Reset Data Awal / Isi Template" button action
+ */
+export async function writeFullDatasetToFirestore(dataset: SipramukaData): Promise<void> {
+  const ops: BatchWriteOp[] = [];
+
+  for (const colKey of DATA_COLLECTION_KEYS) {
+    const colName = FIRESTORE_COLLECTIONS[colKey];
+    const items = (dataset[colKey] ?? []) as Array<{ id: number }>;
+    const incomingIds = new Set(items.map((item) => String(item.id)));
+
+    const existingSnap = await getDocs(collection(db, colName));
+    existingSnap.forEach((docSnap) => {
+      if (!incomingIds.has(docSnap.id)) {
+        ops.push({ type: 'delete', col: colName, id: docSnap.id });
+      }
+    });
+
+    for (const item of items) {
+      ops.push({
+        type: 'set',
+        col: colName,
+        id: String(item.id),
+        data: item as unknown as Record<string, unknown>,
+      });
+    }
+  }
+
+  ops.push({
+    type: 'set',
+    col: FIRESTORE_COLLECTIONS.pengaturan,
+    id: 'default',
+    data: dataset.pengaturanAgenda as unknown as Record<string, unknown>,
+  });
+
+  await commitOperationsInChunks(ops);
+}
+
+/**
+ * Seeds template data ONLY when Firestore is completely empty.
+ * Returns true if template data was seeded, false if existing data was preserved.
+ */
+export async function seedFirestoreIfEmpty(templateData: SipramukaData): Promise<boolean> {
+  const isEmpty = await checkIfFirestoreCompletelyEmpty();
+  if (!isEmpty) {
+    return false;
+  }
+  await writeFullDatasetToFirestore(templateData);
+  return true;
+}
+
+export async function upsertFirestoreDoc<T extends { id: number }>(
+  colKey: DataCollectionKey,
+  item: T
+): Promise<void> {
+  const colName = FIRESTORE_COLLECTIONS[colKey];
+  const prepared = { ...item } as Record<string, unknown>;
+  if (typeof prepared.foto === 'string' && prepared.foto.length > 450_000) {
+    prepared.foto = await compressImageDataUrlForFirestore(prepared.foto);
+  }
+  if (typeof prepared.logo === 'string' && prepared.logo.length > 450_000) {
+    prepared.logo = await compressImageDataUrlForFirestore(prepared.logo);
+  }
+  await setDoc(doc(db, colName, String(item.id)), sanitizeFirestoreValue(prepared), {
+    merge: true,
+  });
+}
+
+export async function patchFirestoreDoc(
+  colKey: DataCollectionKey,
+  id: number,
+  updates: Record<string, unknown>
+): Promise<void> {
+  const colName = FIRESTORE_COLLECTIONS[colKey];
+  const prepared = { ...updates };
+  if (typeof prepared.foto === 'string' && prepared.foto.length > 450_000) {
+    prepared.foto = await compressImageDataUrlForFirestore(prepared.foto);
+  }
+  if (typeof prepared.logo === 'string' && prepared.logo.length > 450_000) {
+    prepared.logo = await compressImageDataUrlForFirestore(prepared.logo);
+  }
+  await setDoc(doc(db, colName, String(id)), sanitizeFirestoreValue(prepared), { merge: true });
+}
+
+export async function removeFirestoreDoc(colKey: DataCollectionKey, id: number): Promise<void> {
+  const colName = FIRESTORE_COLLECTIONS[colKey];
+  await deleteDoc(doc(db, colName, String(id)));
+}
+
+export async function savePengaturanToFirestore(
+  settings: Partial<PengaturanAgenda>
+): Promise<void> {
+  await setDoc(
+    doc(db, FIRESTORE_COLLECTIONS.pengaturan, 'default'),
+    sanitizeFirestoreValue(settings as Record<string, unknown>),
+    { merge: true }
+  );
+}
+
+/**
+ * Fetches all collections once from Firestore (used for manual Sync / refresh).
+ */
+export async function fetchAllFromFirestoreOnce(
+  fallbackSettings: PengaturanAgenda
+): Promise<SipramukaData> {
+  const results = await Promise.all(
+    DATA_COLLECTION_KEYS.map(async (colKey) => {
+      const snap = await getDocs(collection(db, FIRESTORE_COLLECTIONS[colKey]));
+      const list = snap.docs.map((d) => d.data());
+      list.sort((a, b) => Number(a.id ?? 0) - Number(b.id ?? 0));
+      return [colKey, list] as const;
+    })
+  );
+
+  const settingsSnap = await getDoc(doc(db, FIRESTORE_COLLECTIONS.pengaturan, 'default'));
+  const pengaturanAgenda = settingsSnap.exists()
+    ? { ...fallbackSettings, ...(settingsSnap.data() as Partial<PengaturanAgenda>) }
+    : fallbackSettings;
+
+  const dataRecord: Record<string, unknown> = {};
+  for (const [key, list] of results) {
+    dataRecord[key] = list;
+  }
+
+  return {
+    ...(dataRecord as Omit<SipramukaData, 'pengaturanAgenda' | 'lastSyncedAt'>),
+    pengaturanAgenda,
+    lastSyncedAt: new Date().toISOString(),
+  };
+}

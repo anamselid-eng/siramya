@@ -13,6 +13,7 @@ import {
   Phone,
   Plus,
   Printer,
+  QrCode,
   Search,
   Trash2,
   Upload,
@@ -21,6 +22,7 @@ import {
 import { INDONESIA_PROVINCES } from '../../data/indonesiaRegions';
 import { Anggota, GenderCode, KtaFotoAdjust, SipramukaData, SubmenuId } from '../../types/sipramuka';
 import { downloadKartuAnggotaPng } from '../../utils/ktaDownload';
+import { buildKtaQrUrl } from '../../utils/ktaQrUtils';
 import { KartuAnggotaVirtual } from '../KartuAnggotaVirtual';
 import { KtaPhotoEditorPanel } from '../KtaPhotoEditorPanel';
 import { Modal } from '../Modal';
@@ -32,6 +34,7 @@ interface KeanggotaanViewProps {
   onUpdateAnggota: (id: number, updates: Partial<Anggota>) => void;
   onDeleteAnggota: (id: number) => void;
   onNotify: (msg: string, type: 'success' | 'error' | 'info') => void;
+  onPreviewQrScan?: (code: string) => void;
 }
 
 const inputClass =
@@ -651,6 +654,7 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
   onUpdateAnggota,
   onDeleteAnggota,
   onNotify,
+  onPreviewQrScan,
 }) => {
   const [search, setSearch] = useState('');
   const [genderFilter, setGenderFilter] = useState<'Semua' | GenderCode>('Semua');
@@ -1061,7 +1065,7 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
                             isEditingPhoto={isEditingKtaPhoto}
                             onChangeFotoAdjust={handleUpdateKtaFotoAdjust}
                             orgLogo={matchedOrgLogo}
-                            qrValue={viewingAnggota.nta}
+                            qrValue={buildKtaQrUrl(viewingAnggota.nta)}
                           />
 
                           {isEditingKtaPhoto && viewingAnggota.foto && (
@@ -1141,6 +1145,17 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
                             <span className="truncate">Cetak</span>
                           </button>
                         </div>
+
+                        {onPreviewQrScan && (
+                          <button
+                            type="button"
+                            onClick={() => onPreviewQrScan(viewingAnggota.nta)}
+                            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-[#4E2231] bg-[#14050A] hover:bg-[#2C101A] text-[#DFC7CF] hover:text-white text-[11px] font-medium transition-colors no-print"
+                          >
+                            <QrCode className="w-3.5 h-3.5 shrink-0 text-rose-300" />
+                            <span>Pratinjau Pop-up Hasil Scan QR</span>
+                          </button>
+                        )}
                       </div>
                     </div>
 

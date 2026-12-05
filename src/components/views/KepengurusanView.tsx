@@ -15,6 +15,7 @@ import {
   Phone,
   Plus,
   Printer,
+  QrCode,
   Search,
   Trash2,
   Upload,
@@ -33,6 +34,7 @@ import {
   SubmenuId,
 } from '../../types/sipramuka';
 import { downloadKartuAnggotaPng } from '../../utils/ktaDownload';
+import { buildKtaQrUrl } from '../../utils/ktaQrUtils';
 import { KartuAnggotaVirtual } from '../KartuAnggotaVirtual';
 import { KtaPhotoEditorPanel } from '../KtaPhotoEditorPanel';
 import { Modal } from '../Modal';
@@ -50,6 +52,7 @@ interface KepengurusanViewProps {
   onUpdateOrganisasi: (id: number, updates: Partial<Organisasi>) => void;
   onDeleteOrganisasi: (id: number) => void;
   onNotify: (msg: string, type: 'success' | 'error' | 'info') => void;
+  onPreviewQrScan?: (code: string) => void;
 }
 
 const inputClass =
@@ -1473,6 +1476,7 @@ export const KepengurusanView: React.FC<KepengurusanViewProps> = ({
   onUpdateOrganisasi,
   onDeleteOrganisasi,
   onNotify,
+  onPreviewQrScan,
 }) => {
   const [search, setSearch] = useState('');
   const [genderFilter, setGenderFilter] = useState<'Semua' | GenderCode>('Semua');
@@ -2508,7 +2512,7 @@ export const KepengurusanView: React.FC<KepengurusanViewProps> = ({
                             isEditingPhoto={isEditingKtaPhoto}
                             onChangeFotoAdjust={handleUpdateKtaFotoAdjust}
                             orgLogo={matchedOrg?.logo}
-                            qrValue={viewingPengurus.nta}
+                            qrValue={buildKtaQrUrl(viewingPengurus.nta)}
                             subLabel={resolvedSubLabel}
                           />
 
@@ -2591,6 +2595,17 @@ export const KepengurusanView: React.FC<KepengurusanViewProps> = ({
                             <span className="truncate">Cetak</span>
                           </button>
                         </div>
+
+                        {onPreviewQrScan && (
+                          <button
+                            type="button"
+                            onClick={() => onPreviewQrScan(viewingPengurus.nta)}
+                            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-[#4E2231] bg-[#14050A] hover:bg-[#2C101A] text-[#DFC7CF] hover:text-white text-[11px] font-medium transition-colors no-print"
+                          >
+                            <QrCode className="w-3.5 h-3.5 shrink-0 text-rose-300" />
+                            <span>Pratinjau Pop-up Hasil Scan QR</span>
+                          </button>
+                        )}
                       </div>
                     </div>
 

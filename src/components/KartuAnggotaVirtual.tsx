@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Move } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { KtaFotoAdjust } from '../types/sipramuka';
+import { buildKtaQrUrl } from '../utils/ktaQrUtils';
 import { getProcessedKtaPortrait, isJpegImageSource } from '../utils/removePhotoBackground';
 
 interface KartuAnggotaVirtualProps {
@@ -55,7 +56,7 @@ export const KartuAnggotaVirtual: React.FC<KartuAnggotaVirtualProps> = ({
   isValidBadge = false,
   cardRef,
 }) => {
-  const encodedQr = qrValue || nta || '-';
+  const encodedQr = qrValue || (nta && nta !== '-' ? buildKtaQrUrl(nta) : '-');
   const trimmedJabatan = (jabatan || '').trim();
 
   const adjust = fotoAdjust ?? DEFAULT_ADJUST;

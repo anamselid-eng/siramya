@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { INITIAL_SEED_DATA } from '../data/seedData';
+import {
+  DATA_COLLECTION_KEYS,
+  DataCollectionKey,
+  db,
+  FIRESTORE_COLLECTIONS,
+} from '../lib/firebase';
 import {
   Agenda,
   Anggota,
@@ -17,8 +24,19 @@ import {
   ToastItem,
 } from '../types/sipramuka';
 import { formatJakartaTimeNow, generateTicketCode, todayISODate } from '../utils/exportUtils';
+import {
+  fetchAllFromFirestoreOnce,
+  patchFirestoreDoc,
+  removeFirestoreDoc,
+  savePengaturanToFirestore,
+  seedFirestoreIfEmpty,
+  upsertFirestoreDoc,
+  writeFullDatasetToFirestore,
+} from '../utils/firestoreSync';
+import { parseQrCodePayload } from '../utils/ktaQrUtils';
 
-const STORAGE_KEY = 'sipramuka_webapp_state_v1';
+const LOCAL_CACHE_KEY = 'sipramuka_firestore_cache_v1';
+const THEME_CACHE_KEY = 'sipramuka_theme_mode_v1';
 
 function isPembinaJabatan(jabatan: string | undefined): boolean {
   const lower = (jabatan ?? '').toLowerCase();
@@ -62,153 +80,272 @@ function buildAnggotaFromPengurus(
   };
 }
 
-function loadInitialData(): SipramukaData {
+function getInitialEmptyState(): SipramukaData {
+  let cachedTheme: 'dark' | 'light' = INITIAL_SEED_DATA.pengaturanAgenda.themeMode ?? 'dark';
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return INITIAL_SEED_DATA;
+    const savedTheme = localStorage.getItem(THEME_CACHE_KEY);
+    if (savedTheme === 'light' || savedTheme === 'dark') {
+      cachedTheme = savedTheme;
+    }
+  } catch {
+    // Ignore restricted storage access
+  }
+
+  return {
+    pengurus: [],
+    pembina: [],
+    organisasi: [],
+    anggota: [],
+    partisipanKarier: [],
+    inventaris: [],
+    kategoriInventaris: [],
+    agenda: [],
+    pesertaAgenda: [],
+    pengaturanAgenda: {
+      ...INITIAL_SEED_DATA.pengaturanAgenda,
+      themeMode: cachedTheme,
+    },
+    lastSyncedAt: new Date().toISOString(),
+  };
+}
+
+function readOfflineCache(): SipramukaData | null {
+  try {
+    const raw = localStorage.getItem(LOCAL_CACHE_KEY);
+    if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SipramukaData>;
-    const rawPengurus = Array.isArray(parsed.pengurus)
-      ? parsed.pengurus
-      : INITIAL_SEED_DATA.pengurus;
-    const hasExplicitPembina = Array.isArray(parsed.pembina);
-    const pembina: Pembina[] = hasExplicitPembina
-      ? (parsed.pembina as Pembina[])
-      : rawPengurus.filter((p) => isPembinaJabatan(p.jabatan));
-    const pengurus: Pengurus[] = rawPengurus.filter((p) => !isPembinaJabatan(p.jabatan));
-
-    const pembinaNtaSet = new Set(pembina.map((pb) => normalizeNtaKey(pb.nta)).filter(Boolean));
-    const rawAnggota = Array.isArray(parsed.anggota)
-      ? parsed.anggota
-      : INITIAL_SEED_DATA.anggota;
-    const anggotaMap = new Map<string, Anggota>();
-    const anggota: Anggota[] = [];
-
-    for (const ag of rawAnggota) {
-      const key = normalizeNtaKey(ag.nta);
-      if (key && pembinaNtaSet.has(key)) continue;
-      anggota.push(ag);
-      if (key) anggotaMap.set(key, ag);
-    }
-
-    let extraIdOffset = 1;
-    for (const pg of pengurus) {
-      const key = normalizeNtaKey(pg.nta);
-      if (key && !anggotaMap.has(key)) {
-        const synced = buildAnggotaFromPengurus(pg, Date.now() + extraIdOffset);
-        extraIdOffset += 1;
-        anggota.push(synced);
-        anggotaMap.set(key, synced);
-      }
-    }
-
     return {
-      pengurus,
-      pembina,
-      organisasi: Array.isArray(parsed.organisasi) ? parsed.organisasi : INITIAL_SEED_DATA.organisasi,
-      anggota,
-      partisipanKarier: Array.isArray(parsed.partisipanKarier)
-        ? parsed.partisipanKarier
-        : INITIAL_SEED_DATA.partisipanKarier,
-      inventaris: Array.isArray(parsed.inventaris) ? parsed.inventaris : INITIAL_SEED_DATA.inventaris,
-      kategoriInventaris: Array.isArray(parsed.kategoriInventaris)
-        ? parsed.kategoriInventaris
-        : INITIAL_SEED_DATA.kategoriInventaris,
-      agenda: Array.isArray(parsed.agenda) ? parsed.agenda : INITIAL_SEED_DATA.agenda,
-      pesertaAgenda: Array.isArray(parsed.pesertaAgenda)
-        ? parsed.pesertaAgenda
-        : INITIAL_SEED_DATA.pesertaAgenda,
+      pengurus: Array.isArray(parsed.pengurus) ? parsed.pengurus : [],
+      pembina: Array.isArray(parsed.pembina) ? parsed.pembina : [],
+      organisasi: Array.isArray(parsed.organisasi) ? parsed.organisasi : [],
+      anggota: Array.isArray(parsed.anggota) ? parsed.anggota : [],
+      partisipanKarier: Array.isArray(parsed.partisipanKarier) ? parsed.partisipanKarier : [],
+      inventaris: Array.isArray(parsed.inventaris) ? parsed.inventaris : [],
+      kategoriInventaris: Array.isArray(parsed.kategoriInventaris) ? parsed.kategoriInventaris : [],
+      agenda: Array.isArray(parsed.agenda) ? parsed.agenda : [],
+      pesertaAgenda: Array.isArray(parsed.pesertaAgenda) ? parsed.pesertaAgenda : [],
       pengaturanAgenda: {
         ...INITIAL_SEED_DATA.pengaturanAgenda,
         ...(parsed.pengaturanAgenda ?? {}),
       },
-      lastSyncedAt: parsed.lastSyncedAt || INITIAL_SEED_DATA.lastSyncedAt,
+      lastSyncedAt: parsed.lastSyncedAt || new Date().toISOString(),
     };
   } catch {
-    return INITIAL_SEED_DATA;
+    return null;
   }
 }
 
 export function useSipramukaStore() {
-  const [data, setData] = useState<SipramukaData>(loadInitialData);
+  const [data, setData] = useState<SipramukaData>(getInitialEmptyState);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [firestoreError, setFirestoreError] = useState<string | null>(null);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    } catch {
-      // Ignore quota errors in restricted browsing modes
-    }
-  }, [data]);
+  const dataRef = useRef<SipramukaData>(data);
+  dataRef.current = data;
+
+  const pendingSettingsRef = useRef<Partial<PengaturanAgenda>>({});
+  const settingsDebounceRef = useRef<number | null>(null);
 
   const addToast = useCallback((message: string, type: ToastItem['type'] = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
     setToasts((prev) => [...prev, { id, message, type }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
+    }, 3600);
   }, []);
 
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Pengurus CRUD (Pengurus = Anggota, terpisah dari Pembina)
-  const addPengurus = useCallback(
-    (payload: Omit<Pengurus, 'id'>) => {
-      const nowId = Date.now();
-      setData((prev) => {
-        const key = normalizeNtaKey(payload.nta);
-        const existingAnggotaIndex = key
-          ? prev.anggota.findIndex((a) => normalizeNtaKey(a.nta) === key)
-          : -1;
+  // Cache read-only local snapshot once Firestore has loaded (never written back to Firestore automatically)
+  useEffect(() => {
+    if (isInitialLoading) return;
+    try {
+      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(data));
+      if (data.pengaturanAgenda.themeMode) {
+        localStorage.setItem(THEME_CACHE_KEY, data.pengaturanAgenda.themeMode);
+      }
+    } catch {
+      // Ignore quota errors in restricted browsing modes
+    }
+  }, [data, isInitialLoading]);
 
-        let nextAnggota = prev.anggota;
-        if (existingAnggotaIndex >= 0) {
-          nextAnggota = prev.anggota.map((a, idx) =>
-            idx === existingAnggotaIndex
-              ? {
-                  ...a,
-                  nama: payload.nama,
-                  gender: payload.gender,
-                  ambalan: payload.unit && payload.unit !== '-' ? payload.unit : a.ambalan,
-                  status: payload.status === 'Aktif' ? 'Aktif' : a.status,
-                  kotaKelahiran: payload.kotaKelahiran ?? a.kotaKelahiran,
-                  tanggalLahir: payload.tanggalLahir ?? a.tanggalLahir,
-                  provinsi: payload.provinsi ?? a.provinsi,
-                  kabupaten: payload.kabupaten ?? a.kabupaten,
-                  kecamatan: payload.kecamatan ?? a.kecamatan,
-                  kelurahan: payload.kelurahan ?? a.kelurahan,
-                  alamatLengkap: payload.alamatLengkap ?? a.alamatLengkap,
-                  noTelepon: payload.noTelepon ?? a.noTelepon,
-                  email: payload.email ?? a.email,
-                  foto: payload.foto ?? a.foto,
-                  ktaFotoAdjust: payload.ktaFotoAdjust ?? a.ktaFotoAdjust,
-                }
-              : a
-          );
-        } else {
-          nextAnggota = [...prev.anggota, buildAnggotaFromPengurus(payload, nowId + 1)];
+  // Connect to Cloud Firestore: check empty -> seed ONLY if 100% empty -> attach real-time listeners
+  useEffect(() => {
+    let cancelled = false;
+    const unsubscribers: Array<() => void> = [];
+    const loadedSlices = new Set<string>();
+    const totalExpectedSlices = DATA_COLLECTION_KEYS.length + 1;
+
+    const markSliceLoaded = (sliceKey: string) => {
+      loadedSlices.add(sliceKey);
+      if (loadedSlices.size >= totalExpectedSlices && !cancelled) {
+        setIsInitialLoading(false);
+      }
+    };
+
+    const startFirestoreSync = async () => {
+      try {
+        // Seed template data ONLY if Firestore is completely empty (never overwrite existing Firestore docs)
+        const seeded = await seedFirestoreIfEmpty(INITIAL_SEED_DATA);
+        if (seeded && !cancelled) {
+          addToast('Koleksi Firestore kosong terdeteksi. Data template awal dimuat ke cloud.', 'info');
         }
+      } catch (err) {
+        if (!cancelled) {
+          const msg = err instanceof Error ? err.message : 'Gagal memeriksa koneksi Firestore';
+          setFirestoreError(msg);
+          addToast(`Koneksi Cloud Firestore bermasalah: ${msg}`, 'error');
+          const offline = readOfflineCache();
+          if (offline) {
+            setData(offline);
+          }
+          setIsInitialLoading(false);
+        }
+        return;
+      }
 
-        return {
-          ...prev,
-          pengurus: [...prev.pengurus, { ...payload, id: nowId }],
-          anggota: nextAnggota,
-        };
-      });
-      addToast('Data pengurus berhasil ditambahkan dan disinkronkan dengan anggota.', 'success');
+      if (cancelled) return;
+
+      // Subscribe to each Firestore collection for real-time cross-device sync
+      for (const colKey of DATA_COLLECTION_KEYS) {
+        const colName = FIRESTORE_COLLECTIONS[colKey];
+        const unsub = onSnapshot(
+          collection(db, colName),
+          (snapshot) => {
+            if (cancelled) return;
+            const items = snapshot.docs.map((d) => d.data());
+            items.sort((a, b) => Number(a.id ?? 0) - Number(b.id ?? 0));
+            setData((prev) => ({
+              ...prev,
+              [colKey]: items,
+              lastSyncedAt: new Date().toISOString(),
+            }));
+            setFirestoreError(null);
+            markSliceLoaded(colKey);
+          },
+          (err) => {
+            if (cancelled) return;
+            setFirestoreError(err.message);
+            addToast(`Gagal menyinkronkan ${colKey}: ${err.message}`, 'error');
+            markSliceLoaded(colKey);
+          }
+        );
+        unsubscribers.push(unsub);
+      }
+
+      // Subscribe to pengaturan/default
+      const unsubSettings = onSnapshot(
+        doc(db, FIRESTORE_COLLECTIONS.pengaturan, 'default'),
+        (docSnap) => {
+          if (cancelled) return;
+          if (docSnap.exists()) {
+            const remote = docSnap.data() as Partial<PengaturanAgenda>;
+            setData((prev) => ({
+              ...prev,
+              pengaturanAgenda: {
+                ...INITIAL_SEED_DATA.pengaturanAgenda,
+                ...remote,
+              },
+              lastSyncedAt: new Date().toISOString(),
+            }));
+          }
+          setFirestoreError(null);
+          markSliceLoaded('pengaturan');
+        },
+        (err) => {
+          if (cancelled) return;
+          setFirestoreError(err.message);
+          markSliceLoaded('pengaturan');
+        }
+      );
+      unsubscribers.push(unsubSettings);
+    };
+
+    void startFirestoreSync();
+
+    return () => {
+      cancelled = true;
+      unsubscribers.forEach((unsub) => unsub());
+      if (settingsDebounceRef.current !== null) {
+        window.clearTimeout(settingsDebounceRef.current);
+      }
+    };
+  }, [addToast]);
+
+  const handlePersistError = useCallback(
+    (actionLabel: string, err: unknown) => {
+      const message = err instanceof Error ? err.message : 'Error tidak diketahui';
+      addToast(`Gagal menyimpan ${actionLabel} ke Firestore: ${message}`, 'error');
     },
     [addToast]
   );
 
+  // Pengurus CRUD (Pengurus = Anggota, terpisah dari Pembina)
+  const addPengurus = useCallback(
+    (payload: Omit<Pengurus, 'id'>) => {
+      const nowId = Date.now();
+      const newPengurus: Pengurus = { ...payload, id: nowId };
+      const current = dataRef.current;
+      const key = normalizeNtaKey(payload.nta);
+      const existingAnggota = key
+        ? current.anggota.find((a) => normalizeNtaKey(a.nta) === key)
+        : undefined;
+
+      const syncedAnggota: Anggota = existingAnggota
+        ? {
+            ...existingAnggota,
+            nama: payload.nama,
+            gender: payload.gender,
+            ambalan:
+              payload.unit && payload.unit !== '-' ? payload.unit : existingAnggota.ambalan,
+            status: payload.status === 'Aktif' ? 'Aktif' : existingAnggota.status,
+            kotaKelahiran: payload.kotaKelahiran ?? existingAnggota.kotaKelahiran,
+            tanggalLahir: payload.tanggalLahir ?? existingAnggota.tanggalLahir,
+            provinsi: payload.provinsi ?? existingAnggota.provinsi,
+            kabupaten: payload.kabupaten ?? existingAnggota.kabupaten,
+            kecamatan: payload.kecamatan ?? existingAnggota.kecamatan,
+            kelurahan: payload.kelurahan ?? existingAnggota.kelurahan,
+            alamatLengkap: payload.alamatLengkap ?? existingAnggota.alamatLengkap,
+            noTelepon: payload.noTelepon ?? existingAnggota.noTelepon,
+            email: payload.email ?? existingAnggota.email,
+            foto: payload.foto ?? existingAnggota.foto,
+            ktaFotoAdjust: payload.ktaFotoAdjust ?? existingAnggota.ktaFotoAdjust,
+          }
+        : buildAnggotaFromPengurus(payload, nowId + 1);
+
+      setData((prev) => ({
+        ...prev,
+        pengurus: [...prev.pengurus, newPengurus],
+        anggota: existingAnggota
+          ? prev.anggota.map((a) => (a.id === existingAnggota.id ? syncedAnggota : a))
+          : [...prev.anggota, syncedAnggota],
+      }));
+
+      void Promise.all([
+        upsertFirestoreDoc('pengurus', newPengurus),
+        upsertFirestoreDoc('anggota', syncedAnggota),
+      ]).catch((err) => handlePersistError('data pengurus', err));
+
+      addToast('Data pengurus disimpan ke Cloud Firestore & disinkronkan.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
   const updatePengurus = useCallback(
     (id: number, updates: Partial<Pengurus>) => {
-      setData((prev) => {
-        const target = prev.pengurus.find((item) => item.id === id);
-        const oldKey = normalizeNtaKey(target?.nta);
-        const newKey = normalizeNtaKey(updates.nta ?? target?.nta);
+      const current = dataRef.current;
+      const target = current.pengurus.find((item) => item.id === id);
+      const oldKey = normalizeNtaKey(target?.nta);
+      const newKey = normalizeNtaKey(updates.nta ?? target?.nta);
 
+      const updatedPengurus = target ? { ...target, ...updates } : undefined;
+      const matchingAnggota: Anggota[] = [];
+
+      setData((prev) => {
         const nextPengurus = prev.pengurus.map((item) =>
           item.id === id ? { ...item, ...updates } : item
         );
@@ -216,7 +353,7 @@ export function useSipramukaStore() {
         const nextAnggota = prev.anggota.map((ag) => {
           const agKey = normalizeNtaKey(ag.nta);
           if (!agKey || (agKey !== oldKey && agKey !== newKey)) return ag;
-          return {
+          const nextAg: Anggota = {
             ...ag,
             ...(updates.nta !== undefined ? { nta: updates.nta } : {}),
             ...(updates.nama !== undefined ? { nama: updates.nama } : {}),
@@ -245,6 +382,8 @@ export function useSipramukaStore() {
               ? { ktaFotoAdjust: updates.ktaFotoAdjust }
               : {}),
           };
+          matchingAnggota.push(nextAg);
+          return nextAg;
         });
 
         return {
@@ -253,9 +392,53 @@ export function useSipramukaStore() {
           anggota: nextAnggota,
         };
       });
-      addToast('Data pengurus berhasil diperbarui.', 'success');
+
+      const tasks: Array<Promise<void>> = [
+        updatedPengurus
+          ? upsertFirestoreDoc('pengurus', updatedPengurus)
+          : patchFirestoreDoc('pengurus', id, updates as Record<string, unknown>),
+      ];
+      for (const ag of current.anggota) {
+        const agKey = normalizeNtaKey(ag.nta);
+        if (agKey && (agKey === oldKey || agKey === newKey)) {
+          tasks.push(
+            upsertFirestoreDoc('anggota', {
+              ...ag,
+              ...(updates.nta !== undefined ? { nta: updates.nta } : {}),
+              ...(updates.nama !== undefined ? { nama: updates.nama } : {}),
+              ...(updates.gender !== undefined ? { gender: updates.gender } : {}),
+              ...(updates.unit !== undefined && updates.unit !== '-'
+                ? { ambalan: updates.unit }
+                : {}),
+              ...(updates.status !== undefined
+                ? { status: updates.status === 'Aktif' ? ('Aktif' as const) : ('Cuti' as const) }
+                : {}),
+              ...(updates.kotaKelahiran !== undefined
+                ? { kotaKelahiran: updates.kotaKelahiran }
+                : {}),
+              ...(updates.tanggalLahir !== undefined ? { tanggalLahir: updates.tanggalLahir } : {}),
+              ...(updates.provinsi !== undefined ? { provinsi: updates.provinsi } : {}),
+              ...(updates.kabupaten !== undefined ? { kabupaten: updates.kabupaten } : {}),
+              ...(updates.kecamatan !== undefined ? { kecamatan: updates.kecamatan } : {}),
+              ...(updates.kelurahan !== undefined ? { kelurahan: updates.kelurahan } : {}),
+              ...(updates.alamatLengkap !== undefined
+                ? { alamatLengkap: updates.alamatLengkap }
+                : {}),
+              ...(updates.noTelepon !== undefined ? { noTelepon: updates.noTelepon } : {}),
+              ...(updates.email !== undefined ? { email: updates.email } : {}),
+              ...(updates.foto !== undefined ? { foto: updates.foto } : {}),
+              ...(updates.ktaFotoAdjust !== undefined
+                ? { ktaFotoAdjust: updates.ktaFotoAdjust }
+                : {}),
+            })
+          );
+        }
+      }
+      void Promise.all(tasks).catch((err) => handlePersistError('pembaruan pengurus', err));
+
+      addToast('Data pengurus berhasil diperbarui di Firestore.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const deletePengurus = useCallback(
@@ -264,21 +447,28 @@ export function useSipramukaStore() {
         ...prev,
         pengurus: prev.pengurus.filter((item) => item.id !== id),
       }));
-      addToast('Data pengurus dihapus.', 'info');
+      void removeFirestoreDoc('pengurus', id).catch((err) =>
+        handlePersistError('penghapusan pengurus', err)
+      );
+      addToast('Data pengurus dihapus dari Firestore.', 'info');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   // Pembina CRUD (Terpisah dari Pengurus dan Anggota)
   const addPembina = useCallback(
     (payload: Omit<Pembina, 'id'>) => {
+      const item: Pembina = { ...payload, id: Date.now() };
       setData((prev) => ({
         ...prev,
-        pembina: [...prev.pembina, { ...payload, id: Date.now() }],
+        pembina: [...prev.pembina, item],
       }));
-      addToast('Data pembina berhasil ditambahkan.', 'success');
+      void upsertFirestoreDoc('pembina', item).catch((err) =>
+        handlePersistError('data pembina', err)
+      );
+      addToast('Data pembina disimpan ke Cloud Firestore.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const updatePembina = useCallback(
@@ -287,9 +477,12 @@ export function useSipramukaStore() {
         ...prev,
         pembina: prev.pembina.map((item) => (item.id === id ? { ...item, ...updates } : item)),
       }));
-      addToast('Data pembina berhasil diperbarui.', 'success');
+      void patchFirestoreDoc('pembina', id, updates as Record<string, unknown>).catch((err) =>
+        handlePersistError('pembaruan pembina', err)
+      );
+      addToast('Data pembina diperbarui di Firestore.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const deletePembina = useCallback(
@@ -298,21 +491,28 @@ export function useSipramukaStore() {
         ...prev,
         pembina: prev.pembina.filter((item) => item.id !== id),
       }));
-      addToast('Data pembina dihapus.', 'info');
+      void removeFirestoreDoc('pembina', id).catch((err) =>
+        handlePersistError('penghapusan pembina', err)
+      );
+      addToast('Data pembina dihapus dari Firestore.', 'info');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   // Organisasi CRUD
   const addOrganisasi = useCallback(
     (payload: Omit<Organisasi, 'id'>) => {
+      const item: Organisasi = { ...payload, id: Date.now() };
       setData((prev) => ({
         ...prev,
-        organisasi: [...prev.organisasi, { ...payload, id: Date.now() }],
+        organisasi: [...prev.organisasi, item],
       }));
-      addToast('Satuan organisasi berhasil ditambahkan.', 'success');
+      void upsertFirestoreDoc('organisasi', item).catch((err) =>
+        handlePersistError('data organisasi', err)
+      );
+      addToast('Satuan organisasi disimpan ke Firestore.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const updateOrganisasi = useCallback(
@@ -321,9 +521,12 @@ export function useSipramukaStore() {
         ...prev,
         organisasi: prev.organisasi.map((item) => (item.id === id ? { ...item, ...updates } : item)),
       }));
-      addToast('Satuan organisasi diperbarui.', 'success');
+      void patchFirestoreDoc('organisasi', id, updates as Record<string, unknown>).catch((err) =>
+        handlePersistError('pembaruan organisasi', err)
+      );
+      addToast('Satuan organisasi diperbarui di Firestore.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const deleteOrganisasi = useCallback(
@@ -332,30 +535,38 @@ export function useSipramukaStore() {
         ...prev,
         organisasi: prev.organisasi.filter((item) => item.id !== id),
       }));
-      addToast('Satuan organisasi dihapus.', 'info');
+      void removeFirestoreDoc('organisasi', id).catch((err) =>
+        handlePersistError('penghapusan organisasi', err)
+      );
+      addToast('Satuan organisasi dihapus dari Firestore.', 'info');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   // Anggota CRUD (Tersinkronisasi dengan Pengurus)
   const addAnggota = useCallback(
     (payload: Omit<Anggota, 'id'>) => {
+      const item: Anggota = { ...payload, id: Date.now() };
       setData((prev) => ({
         ...prev,
-        anggota: [...prev.anggota, { ...payload, id: Date.now() }],
+        anggota: [...prev.anggota, item],
       }));
-      addToast('Anggota baru berhasil disimpan.', 'success');
+      void upsertFirestoreDoc('anggota', item).catch((err) =>
+        handlePersistError('data anggota', err)
+      );
+      addToast('Anggota baru disimpan ke Cloud Firestore.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const updateAnggota = useCallback(
     (id: number, updates: Partial<Anggota>) => {
-      setData((prev) => {
-        const target = prev.anggota.find((item) => item.id === id);
-        const oldKey = normalizeNtaKey(target?.nta);
-        const newKey = normalizeNtaKey(updates.nta ?? target?.nta);
+      const current = dataRef.current;
+      const target = current.anggota.find((item) => item.id === id);
+      const oldKey = normalizeNtaKey(target?.nta);
+      const newKey = normalizeNtaKey(updates.nta ?? target?.nta);
 
+      setData((prev) => {
         const nextAnggota = prev.anggota.map((item) =>
           item.id === id ? { ...item, ...updates } : item
         );
@@ -401,39 +612,96 @@ export function useSipramukaStore() {
           pengurus: nextPengurus,
         };
       });
-      addToast('Data anggota diperbarui.', 'success');
+
+      const tasks: Array<Promise<void>> = [
+        patchFirestoreDoc('anggota', id, updates as Record<string, unknown>),
+      ];
+      for (const pg of current.pengurus) {
+        const pgKey = normalizeNtaKey(pg.nta);
+        if (pgKey && (pgKey === oldKey || pgKey === newKey)) {
+          tasks.push(
+            patchFirestoreDoc('pengurus', pg.id, {
+              ...(updates.nta !== undefined ? { nta: updates.nta } : {}),
+              ...(updates.nama !== undefined ? { nama: updates.nama } : {}),
+              ...(updates.gender !== undefined ? { gender: updates.gender } : {}),
+              ...(updates.ambalan !== undefined ? { unit: updates.ambalan } : {}),
+              ...(updates.status !== undefined
+                ? {
+                    status:
+                      updates.status === 'Aktif' ? ('Aktif' as const) : ('Nonaktif' as const),
+                  }
+                : {}),
+              ...(updates.kotaKelahiran !== undefined
+                ? { kotaKelahiran: updates.kotaKelahiran }
+                : {}),
+              ...(updates.tanggalLahir !== undefined ? { tanggalLahir: updates.tanggalLahir } : {}),
+              ...(updates.provinsi !== undefined ? { provinsi: updates.provinsi } : {}),
+              ...(updates.kabupaten !== undefined ? { kabupaten: updates.kabupaten } : {}),
+              ...(updates.kecamatan !== undefined ? { kecamatan: updates.kecamatan } : {}),
+              ...(updates.kelurahan !== undefined ? { kelurahan: updates.kelurahan } : {}),
+              ...(updates.alamatLengkap !== undefined
+                ? { alamatLengkap: updates.alamatLengkap }
+                : {}),
+              ...(updates.noTelepon !== undefined ? { noTelepon: updates.noTelepon } : {}),
+              ...(updates.email !== undefined ? { email: updates.email } : {}),
+              ...(updates.foto !== undefined ? { foto: updates.foto } : {}),
+              ...(updates.ktaFotoAdjust !== undefined
+                ? { ktaFotoAdjust: updates.ktaFotoAdjust }
+                : {}),
+            })
+          );
+        }
+      }
+      void Promise.all(tasks).catch((err) => handlePersistError('pembaruan anggota', err));
+
+      addToast('Data anggota diperbarui di Firestore.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const deleteAnggota = useCallback(
     (id: number) => {
-      setData((prev) => {
-        const target = prev.anggota.find((item) => item.id === id);
-        const key = normalizeNtaKey(target?.nta);
-        return {
-          ...prev,
-          anggota: prev.anggota.filter((item) => item.id !== id),
-          pengurus: key
-            ? prev.pengurus.filter((pg) => normalizeNtaKey(pg.nta) !== key)
-            : prev.pengurus,
-        };
-      });
-      addToast('Data anggota dihapus.', 'info');
+      const current = dataRef.current;
+      const target = current.anggota.find((item) => item.id === id);
+      const key = normalizeNtaKey(target?.nta);
+      const matchedPengurusIds = key
+        ? current.pengurus
+            .filter((pg) => normalizeNtaKey(pg.nta) === key)
+            .map((pg) => pg.id)
+        : [];
+
+      setData((prev) => ({
+        ...prev,
+        anggota: prev.anggota.filter((item) => item.id !== id),
+        pengurus: key
+          ? prev.pengurus.filter((pg) => normalizeNtaKey(pg.nta) !== key)
+          : prev.pengurus,
+      }));
+
+      void Promise.all([
+        removeFirestoreDoc('anggota', id),
+        ...matchedPengurusIds.map((pgId) => removeFirestoreDoc('pengurus', pgId)),
+      ]).catch((err) => handlePersistError('penghapusan anggota', err));
+
+      addToast('Data anggota dihapus dari Firestore.', 'info');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   // Karier CRUD
   const addPartisipanKarier = useCallback(
     (payload: Omit<PartisipanKarier, 'id'>) => {
+      const item: PartisipanKarier = { ...payload, id: Date.now() };
       setData((prev) => ({
         ...prev,
-        partisipanKarier: [...prev.partisipanKarier, { ...payload, id: Date.now() }],
+        partisipanKarier: [...prev.partisipanKarier, item],
       }));
-      addToast('Partisipan karier berhasil didaftarkan.', 'success');
+      void upsertFirestoreDoc('partisipanKarier', item).catch((err) =>
+        handlePersistError('partisipan karier', err)
+      );
+      addToast('Partisipan karier disimpan ke Firestore.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const updatePartisipanKarier = useCallback(
@@ -444,9 +712,12 @@ export function useSipramukaStore() {
           item.id === id ? { ...item, ...updates } : item
         ),
       }));
-      addToast('Progres karier diperbarui.', 'success');
+      void patchFirestoreDoc('partisipanKarier', id, updates as Record<string, unknown>).catch(
+        (err) => handlePersistError('progres karier', err)
+      );
+      addToast('Progres karier diperbarui di Firestore.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const deletePartisipanKarier = useCallback(
@@ -455,21 +726,28 @@ export function useSipramukaStore() {
         ...prev,
         partisipanKarier: prev.partisipanKarier.filter((item) => item.id !== id),
       }));
-      addToast('Partisipan karier dihapus.', 'info');
+      void removeFirestoreDoc('partisipanKarier', id).catch((err) =>
+        handlePersistError('penghapusan karier', err)
+      );
+      addToast('Partisipan karier dihapus dari Firestore.', 'info');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   // Inventaris CRUD
   const addInventaris = useCallback(
     (payload: Omit<Inventaris, 'id'>) => {
+      const item: Inventaris = { ...payload, id: Date.now() };
       setData((prev) => ({
         ...prev,
-        inventaris: [...prev.inventaris, { ...payload, id: Date.now() }],
+        inventaris: [...prev.inventaris, item],
       }));
-      addToast('Barang inventaris ditambahkan.', 'success');
+      void upsertFirestoreDoc('inventaris', item).catch((err) =>
+        handlePersistError('data inventaris', err)
+      );
+      addToast('Barang inventaris disimpan ke Firestore.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const updateInventaris = useCallback(
@@ -478,9 +756,12 @@ export function useSipramukaStore() {
         ...prev,
         inventaris: prev.inventaris.map((item) => (item.id === id ? { ...item, ...updates } : item)),
       }));
-      addToast('Data inventaris diperbarui.', 'success');
+      void patchFirestoreDoc('inventaris', id, updates as Record<string, unknown>).catch((err) =>
+        handlePersistError('pembaruan inventaris', err)
+      );
+      addToast('Data inventaris diperbarui di Firestore.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const inspectInventaris = useCallback(
@@ -492,9 +773,12 @@ export function useSipramukaStore() {
           item.id === id ? { ...item, kondisi, terakhirInspeksi: today } : item
         ),
       }));
+      void patchFirestoreDoc('inventaris', id, { kondisi, terakhirInspeksi: today }).catch((err) =>
+        handlePersistError('inspeksi aset', err)
+      );
       addToast(`Inspeksi tercatat: ${kondisi} (${today})`, 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const deleteInventaris = useCallback(
@@ -503,21 +787,28 @@ export function useSipramukaStore() {
         ...prev,
         inventaris: prev.inventaris.filter((item) => item.id !== id),
       }));
-      addToast('Barang inventaris dihapus.', 'info');
+      void removeFirestoreDoc('inventaris', id).catch((err) =>
+        handlePersistError('penghapusan inventaris', err)
+      );
+      addToast('Barang inventaris dihapus dari Firestore.', 'info');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   // Kategori Inventaris CRUD
   const addKategori = useCallback(
     (payload: Omit<KategoriInventaris, 'id'>) => {
+      const item: KategoriInventaris = { ...payload, id: Date.now() };
       setData((prev) => ({
         ...prev,
-        kategoriInventaris: [...prev.kategoriInventaris, { ...payload, id: Date.now() }],
+        kategoriInventaris: [...prev.kategoriInventaris, item],
       }));
-      addToast('Kategori inventaris ditambahkan.', 'success');
+      void upsertFirestoreDoc('kategoriInventaris', item).catch((err) =>
+        handlePersistError('kategori inventaris', err)
+      );
+      addToast('Kategori inventaris disimpan ke Firestore.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const deleteKategori = useCallback(
@@ -526,26 +817,32 @@ export function useSipramukaStore() {
         ...prev,
         kategoriInventaris: prev.kategoriInventaris.filter((item) => item.id !== id),
       }));
-      addToast('Kategori inventaris dihapus.', 'info');
+      void removeFirestoreDoc('kategoriInventaris', id).catch((err) =>
+        handlePersistError('penghapusan kategori', err)
+      );
+      addToast('Kategori inventaris dihapus dari Firestore.', 'info');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   // Agenda CRUD
   const addAgenda = useCallback(
     (payload: Omit<Agenda, 'id'>) => {
-      setData((prev) => {
-        const autoKode =
-          payload.kode?.trim() ||
-          `EVT-${new Date().getFullYear()}-${String(prev.agenda.length + 1).padStart(2, '0')}`;
-        return {
-          ...prev,
-          agenda: [...prev.agenda, { ...payload, kode: autoKode, id: Date.now() }],
-        };
-      });
-      addToast('Agenda kegiatan berhasil diterbitkan.', 'success');
+      const current = dataRef.current;
+      const autoKode =
+        payload.kode?.trim() ||
+        `EVT-${new Date().getFullYear()}-${String(current.agenda.length + 1).padStart(2, '0')}`;
+      const item: Agenda = { ...payload, kode: autoKode, id: Date.now() };
+      setData((prev) => ({
+        ...prev,
+        agenda: [...prev.agenda, item],
+      }));
+      void upsertFirestoreDoc('agenda', item).catch((err) =>
+        handlePersistError('agenda kegiatan', err)
+      );
+      addToast('Agenda kegiatan disimpan ke Cloud Firestore.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const updateAgenda = useCallback(
@@ -554,9 +851,12 @@ export function useSipramukaStore() {
         ...prev,
         agenda: prev.agenda.map((item) => (item.id === id ? { ...item, ...updates } : item)),
       }));
-      addToast('Agenda kegiatan diperbarui.', 'success');
+      void patchFirestoreDoc('agenda', id, updates as Record<string, unknown>).catch((err) =>
+        handlePersistError('pembaruan agenda', err)
+      );
+      addToast('Agenda kegiatan diperbarui di Firestore.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const deleteAgenda = useCallback(
@@ -565,38 +865,45 @@ export function useSipramukaStore() {
         ...prev,
         agenda: prev.agenda.filter((item) => item.id !== id),
       }));
-      addToast('Agenda kegiatan dihapus.', 'info');
+      void removeFirestoreDoc('agenda', id).catch((err) =>
+        handlePersistError('penghapusan agenda', err)
+      );
+      addToast('Agenda kegiatan dihapus dari Firestore.', 'info');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   // Peserta Agenda & Check-In QR
   const addPesertaAgenda = useCallback(
-    (payload: Omit<PesertaAgenda, 'id' | 'kodeTiket' | 'checkin' | 'waktuCheckin'> & { kodeTiket?: string }) => {
-      setData((prev) => {
-        const ticket =
-          payload.kodeTiket?.trim() ||
-          generateTicketCode(prev.pesertaAgenda.map((p) => p.kodeTiket));
-        return {
-          ...prev,
-          pesertaAgenda: [
-            ...prev.pesertaAgenda,
-            {
-              id: Date.now(),
-              kodeTiket: ticket.toUpperCase(),
-              nama: payload.nama,
-              nta: payload.nta,
-              acara: payload.acara,
-              sangga: payload.sangga,
-              checkin: false,
-              waktuCheckin: '-',
-            },
-          ],
-        };
-      });
-      addToast('Peserta kegiatan berhasil ditambahkan.', 'success');
+    (
+      payload: Omit<PesertaAgenda, 'id' | 'kodeTiket' | 'checkin' | 'waktuCheckin'> & {
+        kodeTiket?: string;
+      }
+    ) => {
+      const current = dataRef.current;
+      const ticket =
+        payload.kodeTiket?.trim() ||
+        generateTicketCode(current.pesertaAgenda.map((p) => p.kodeTiket));
+      const item: PesertaAgenda = {
+        id: Date.now(),
+        kodeTiket: ticket.toUpperCase(),
+        nama: payload.nama,
+        nta: payload.nta,
+        acara: payload.acara,
+        sangga: payload.sangga,
+        checkin: false,
+        waktuCheckin: '-',
+      };
+      setData((prev) => ({
+        ...prev,
+        pesertaAgenda: [...prev.pesertaAgenda, item],
+      }));
+      void upsertFirestoreDoc('pesertaAgenda', item).catch((err) =>
+        handlePersistError('peserta agenda', err)
+      );
+      addToast('Peserta kegiatan disimpan ke Firestore.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const deletePesertaAgenda = useCallback(
@@ -605,58 +912,37 @@ export function useSipramukaStore() {
         ...prev,
         pesertaAgenda: prev.pesertaAgenda.filter((item) => item.id !== id),
       }));
-      addToast('Peserta dihapus dari daftar kegiatan.', 'info');
+      void removeFirestoreDoc('pesertaAgenda', id).catch((err) =>
+        handlePersistError('penghapusan peserta', err)
+      );
+      addToast('Peserta dihapus dari Firestore.', 'info');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const checkInByTicketCode = useCallback(
     (kodeOrNta: string): CheckInResult => {
-      const raw = kodeOrNta.trim();
-      let extracted = raw;
-
-      if (raw) {
-        try {
-          if (/^https?:\/\//i.test(raw) || raw.includes('?') || raw.includes('checkin=')) {
-            const url = new URL(raw.startsWith('http') ? raw : `https://sipramuka.local/${raw.replace(/^\/+/, '')}`);
-            const param =
-              url.searchParams.get('checkin') ||
-              url.searchParams.get('nta') ||
-              url.searchParams.get('code') ||
-              url.searchParams.get('token');
-            if (param) {
-              extracted = param.trim();
-            } else {
-              const segments = url.pathname.split('/').filter(Boolean);
-              if (segments.length > 0) {
-                extracted = segments[segments.length - 1].trim();
-              }
-            }
-          }
-        } catch {
-          extracted = raw;
-        }
-      }
-
-      const normalized = extracted.trim().toUpperCase();
+      const parsed = parseQrCodePayload(kodeOrNta);
+      const normalized = parsed.code.trim().toUpperCase();
       if (!normalized) {
         addToast('Masukkan No. NTA, kode tiket, atau URL hasil scan terlebih dahulu.', 'error');
         return { success: false };
       }
 
+      const current = dataRef.current;
       const waktu = formatJakartaTimeNow();
-      const target = data.pesertaAgenda.find(
+      const target = current.pesertaAgenda.find(
         (p) => p.kodeTiket.toUpperCase() === normalized || p.nta.toUpperCase() === normalized
       );
 
       if (target) {
-        const matchedPengurus = data.pengurus.find(
+        const matchedPengurus = current.pengurus.find(
           (pg) => pg.nta.toUpperCase() === target.nta.toUpperCase()
         );
-        const matchedPembina = data.pembina.find(
+        const matchedPembina = current.pembina.find(
           (pb) => pb.nta.toUpperCase() === target.nta.toUpperCase()
         );
-        const matchedAnggota = data.anggota.find(
+        const matchedAnggota = current.anggota.find(
           (ag) => ag.nta.toUpperCase() === target.nta.toUpperCase()
         );
 
@@ -667,6 +953,11 @@ export function useSipramukaStore() {
           ),
         }));
 
+        void patchFirestoreDoc('pesertaAgenda', target.id, {
+          checkin: true,
+          waktuCheckin: waktu,
+        }).catch((err) => handlePersistError('check-in QR', err));
+
         addToast(`Cek-In Berhasil: ${target.nama} (${waktu})`, 'success');
         return {
           success: true,
@@ -676,7 +967,9 @@ export function useSipramukaStore() {
           waktu,
           nta: target.nta,
           organisasi: target.sangga,
-          jabatan: matchedPengurus?.jabatan || (matchedPembina ? matchedPembina.jabatan || 'Pembina' : undefined),
+          jabatan:
+            matchedPengurus?.jabatan ||
+            (matchedPembina ? matchedPembina.jabatan || 'Pembina' : undefined),
           acara: target.acara,
           foto: matchedPengurus?.foto || matchedPembina?.foto || matchedAnggota?.foto,
           ktaFotoAdjust:
@@ -687,37 +980,39 @@ export function useSipramukaStore() {
         };
       }
 
-      const matchedPengurus = data.pengurus.find((pg) => pg.nta.toUpperCase() === normalized);
-      const matchedPembina = data.pembina.find((pb) => pb.nta.toUpperCase() === normalized);
-      const matchedAnggota = data.anggota.find((ag) => ag.nta.toUpperCase() === normalized);
+      const matchedPengurus = current.pengurus.find((pg) => pg.nta.toUpperCase() === normalized);
+      const matchedPembina = current.pembina.find((pb) => pb.nta.toUpperCase() === normalized);
+      const matchedAnggota = current.anggota.find((ag) => ag.nta.toUpperCase() === normalized);
       const matchedPerson = matchedPengurus ?? matchedPembina ?? matchedAnggota;
 
       if (matchedPerson) {
-        const acaraName = data.agenda[0]?.nama ?? 'Kegiatan Gugus Depan';
+        const acaraName = current.agenda[0]?.nama ?? 'Kegiatan Gugus Depan';
         const orgName = matchedPengurus
           ? matchedPengurus.unit
           : matchedPembina
-            ? matchedPembina.unit || data.pengaturanAgenda.namaGugusDepan
+            ? matchedPembina.unit || current.pengaturanAgenda.namaGugusDepan
             : matchedAnggota!.ambalan;
-        const ticket = generateTicketCode(data.pesertaAgenda.map((p) => p.kodeTiket));
+        const ticket = generateTicketCode(current.pesertaAgenda.map((p) => p.kodeTiket));
         const newPesertaId = Date.now();
+        const newPeserta: PesertaAgenda = {
+          id: newPesertaId,
+          kodeTiket: ticket,
+          nama: matchedPerson.nama,
+          nta: matchedPerson.nta,
+          acara: acaraName,
+          sangga: orgName,
+          checkin: true,
+          waktuCheckin: waktu,
+        };
 
         setData((prev) => ({
           ...prev,
-          pesertaAgenda: [
-            ...prev.pesertaAgenda,
-            {
-              id: newPesertaId,
-              kodeTiket: ticket,
-              nama: matchedPerson.nama,
-              nta: matchedPerson.nta,
-              acara: acaraName,
-              sangga: orgName,
-              checkin: true,
-              waktuCheckin: waktu,
-            },
-          ],
+          pesertaAgenda: [...prev.pesertaAgenda, newPeserta],
         }));
+
+        void upsertFirestoreDoc('pesertaAgenda', newPeserta).catch((err) =>
+          handlePersistError('check-in KTA', err)
+        );
 
         addToast(`Cek-In KTA Berhasil: ${matchedPerson.nama} (${waktu})`, 'success');
         return {
@@ -741,15 +1036,7 @@ export function useSipramukaStore() {
       addToast(`Data "${normalized}" tidak ditemukan di database peserta maupun KTA.`, 'error');
       return { success: false, testedCode: normalized, waktu };
     },
-    [
-      data.pesertaAgenda,
-      data.pengurus,
-      data.pembina,
-      data.anggota,
-      data.agenda,
-      data.pengaturanAgenda.namaGugusDepan,
-      addToast,
-    ]
+    [addToast, handlePersistError]
   );
 
   const undoCheckIn = useCallback(
@@ -760,9 +1047,12 @@ export function useSipramukaStore() {
           p.id === id ? { ...p, checkin: false, waktuCheckin: '-' } : p
         ),
       }));
+      void patchFirestoreDoc('pesertaAgenda', id, { checkin: false, waktuCheckin: '-' }).catch(
+        (err) => handlePersistError('batal cek-in', err)
+      );
       addToast('Status cek-in dibatalkan.', 'info');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   // Settings & Sync
@@ -772,9 +1062,32 @@ export function useSipramukaStore() {
         ...prev,
         pengaturanAgenda: { ...prev.pengaturanAgenda, ...updates },
       }));
-      addToast('Pengaturan berhasil disimpan.', 'success');
+
+      pendingSettingsRef.current = { ...pendingSettingsRef.current, ...updates };
+      if (settingsDebounceRef.current !== null) {
+        window.clearTimeout(settingsDebounceRef.current);
+      }
+
+      const isImmediateChange =
+        updates.themeMode !== undefined ||
+        updates.autoGenerateQR !== undefined ||
+        updates.wajibVerifikasiNTA !== undefined ||
+        updates.templateKartu !== undefined;
+
+      settingsDebounceRef.current = window.setTimeout(
+        () => {
+          const payload = { ...pendingSettingsRef.current };
+          pendingSettingsRef.current = {};
+          void savePengaturanToFirestore(payload).catch((err) =>
+            handlePersistError('pengaturan', err)
+          );
+        },
+        isImmediateChange ? 50 : 450
+      );
+
+      addToast('Pengaturan disimpan & disinkronkan.', 'success');
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const importFullBackup = useCallback(
@@ -785,91 +1098,143 @@ export function useSipramukaStore() {
           addToast('Format file backup JSON tidak valid.', 'error');
           return false;
         }
-        setData((prev) => {
-          const importedPembina = Array.isArray(parsed.pembina)
-            ? parsed.pembina
-            : parsed.pengurus!.filter((p) => isPembinaJabatan(p.jabatan));
-          const importedPengurus = parsed.pengurus!.filter((p) => !isPembinaJabatan(p.jabatan));
-          return {
-            ...prev,
-            ...parsed,
-            pengurus: importedPengurus,
-            pembina: importedPembina,
-            pengaturanAgenda: {
-              ...prev.pengaturanAgenda,
-              ...(parsed.pengaturanAgenda ?? {}),
-            },
-            lastSyncedAt: new Date().toISOString(),
-          };
-        });
-        addToast('Backup JSON berhasil dipulihkan.', 'success');
+
+        const importedPembina = Array.isArray(parsed.pembina)
+          ? parsed.pembina
+          : parsed.pengurus.filter((p) => isPembinaJabatan(p.jabatan));
+        const importedPengurus = parsed.pengurus.filter((p) => !isPembinaJabatan(p.jabatan));
+
+        const current = dataRef.current;
+        const mergedData: SipramukaData = {
+          pengurus: importedPengurus,
+          pembina: importedPembina,
+          organisasi: Array.isArray(parsed.organisasi) ? parsed.organisasi : current.organisasi,
+          anggota: parsed.anggota,
+          partisipanKarier: Array.isArray(parsed.partisipanKarier)
+            ? parsed.partisipanKarier
+            : current.partisipanKarier,
+          inventaris: Array.isArray(parsed.inventaris) ? parsed.inventaris : current.inventaris,
+          kategoriInventaris: Array.isArray(parsed.kategoriInventaris)
+            ? parsed.kategoriInventaris
+            : current.kategoriInventaris,
+          agenda: Array.isArray(parsed.agenda) ? parsed.agenda : current.agenda,
+          pesertaAgenda: Array.isArray(parsed.pesertaAgenda)
+            ? parsed.pesertaAgenda
+            : current.pesertaAgenda,
+          pengaturanAgenda: {
+            ...current.pengaturanAgenda,
+            ...(parsed.pengaturanAgenda ?? {}),
+          },
+          lastSyncedAt: new Date().toISOString(),
+        };
+
+        setIsSyncing(true);
+        setData(mergedData);
+
+        void writeFullDatasetToFirestore(mergedData)
+          .then(() => {
+            addToast('Backup JSON berhasil dipulihkan & disinkronkan ke Cloud Firestore.', 'success');
+          })
+          .catch((err) => {
+            handlePersistError('pemulihan backup JSON', err);
+          })
+          .finally(() => {
+            setIsSyncing(false);
+          });
+
         return true;
       } catch {
         addToast('Gagal membaca file JSON.', 'error');
         return false;
       }
     },
-    [addToast]
+    [addToast, handlePersistError]
   );
 
   const resetToSeedData = useCallback(() => {
-    setData({
+    const seedSnapshot: SipramukaData = {
       ...INITIAL_SEED_DATA,
+      pengaturanAgenda: {
+        ...INITIAL_SEED_DATA.pengaturanAgenda,
+        themeMode: dataRef.current.pengaturanAgenda.themeMode ?? 'dark',
+      },
       lastSyncedAt: new Date().toISOString(),
-    });
-    addToast('Database dikembalikan ke data awal SIPRAMUKA.', 'info');
-  }, [addToast]);
+    };
+
+    setIsSyncing(true);
+    setData(seedSnapshot);
+
+    void writeFullDatasetToFirestore(seedSnapshot)
+      .then(() => {
+        addToast('Data template awal berhasil dimuat ke Cloud Firestore.', 'success');
+      })
+      .catch((err) => {
+        handlePersistError('reset data template', err);
+      })
+      .finally(() => {
+        setIsSyncing(false);
+      });
+  }, [addToast, handlePersistError]);
 
   const syncWithGasEndpoint = useCallback(
     async (customUrl?: string) => {
-      const targetUrl = (customUrl ?? data.pengaturanAgenda.gasWebAppUrl).trim();
-      if (!targetUrl) {
-        setData((prev) => ({ ...prev, lastSyncedAt: new Date().toISOString() }));
-        addToast('Data lokal tersimpan dan tersinkronisasi.', 'success');
-        return;
-      }
-
+      const targetUrl = (customUrl ?? dataRef.current.pengaturanAgenda.gasWebAppUrl).trim();
       setIsSyncing(true);
       try {
+        if (!targetUrl) {
+          const fresh = await fetchAllFromFirestoreOnce(dataRef.current.pengaturanAgenda);
+          setData(fresh);
+          setFirestoreError(null);
+          addToast('Data berhasil disinkronkan dengan Cloud Firestore.', 'success');
+          return;
+        }
+
         const separator = targetUrl.includes('?') ? '&' : '?';
         const res = await fetch(`${targetUrl}${separator}action=getAllAppData`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = (await res.json()) as Partial<SipramukaData>;
-        setData((prev) => ({
-          ...prev,
+        const current = dataRef.current;
+
+        const nextData: SipramukaData = {
+          ...current,
           pengurus: Array.isArray(json.pengurus)
             ? json.pengurus.filter((p) => !isPembinaJabatan(p.jabatan))
-            : prev.pengurus,
-          pembina: Array.isArray(json.pembina) ? json.pembina : prev.pembina,
-          organisasi: Array.isArray(json.organisasi) ? json.organisasi : prev.organisasi,
-          anggota: Array.isArray(json.anggota) ? json.anggota : prev.anggota,
+            : current.pengurus,
+          pembina: Array.isArray(json.pembina) ? json.pembina : current.pembina,
+          organisasi: Array.isArray(json.organisasi) ? json.organisasi : current.organisasi,
+          anggota: Array.isArray(json.anggota) ? json.anggota : current.anggota,
           partisipanKarier: Array.isArray(json.partisipanKarier)
             ? json.partisipanKarier
-            : prev.partisipanKarier,
-          inventaris: Array.isArray(json.inventaris) ? json.inventaris : prev.inventaris,
-          agenda: Array.isArray(json.agenda) ? json.agenda : prev.agenda,
+            : current.partisipanKarier,
+          inventaris: Array.isArray(json.inventaris) ? json.inventaris : current.inventaris,
+          agenda: Array.isArray(json.agenda) ? json.agenda : current.agenda,
           pesertaAgenda: Array.isArray(json.pesertaAgenda)
             ? json.pesertaAgenda
-            : prev.pesertaAgenda,
+            : current.pesertaAgenda,
           lastSyncedAt: new Date().toISOString(),
-        }));
-        addToast('Berhasil menyinkronkan data dari Google Apps Script.', 'success');
+        };
+
+        setData(nextData);
+        await writeFullDatasetToFirestore(nextData);
+        addToast('Berhasil menarik data dari Google Apps Script & menyimpan ke Firestore.', 'success');
       } catch (err) {
         addToast(
-          `Sinkronisasi GAS gagal (${err instanceof Error ? err.message : 'Network error'}). Pastikan CORS & URL Web App benar.`,
+          `Sinkronisasi gagal (${err instanceof Error ? err.message : 'Network error'}).`,
           'error'
         );
       } finally {
         setIsSyncing(false);
       }
     },
-    [data.pengaturanAgenda.gasWebAppUrl, addToast]
+    [addToast]
   );
 
   return {
     data,
     toasts,
     isSyncing,
+    isInitialLoading,
+    firestoreError,
     addToast,
     dismissToast,
     addPengurus,

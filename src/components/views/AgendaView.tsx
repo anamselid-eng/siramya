@@ -396,7 +396,7 @@ interface UndanganRecipient {
   key: string;
   nama: string;
   peran: string;
-  kategori: 'Pengurus' | 'Anggota';
+  kategori: 'Anggota' | 'Pembina';
   noTelepon?: string;
 }
 
@@ -448,17 +448,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Hanya tampilkan data Anggota dan Pembina (tanpa data Pengurus)
   const allRecipients = useMemo<UndanganRecipient[]>(() => {
     const list: UndanganRecipient[] = [];
-    data.pengurus.forEach((p) => {
-      list.push({
-        key: `pengurus-${p.id}`,
-        nama: p.nama,
-        peran: `${p.jabatan} · ${p.unit}`,
-        kategori: 'Pengurus',
-        noTelepon: p.noTelepon,
-      });
-    });
     data.anggota.forEach((a) => {
       list.push({
         key: `anggota-${a.id}`,
@@ -468,8 +460,18 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         noTelepon: a.noTelepon,
       });
     });
+    data.pembina.forEach((pb) => {
+      const unitInfo = pb.unit && pb.unit !== '-' ? pb.unit : null;
+      list.push({
+        key: `pembina-${pb.id}`,
+        nama: pb.nama,
+        peran: [pb.jabatan || 'Pembina', unitInfo].filter(Boolean).join(' · '),
+        kategori: 'Pembina',
+        noTelepon: pb.noTelepon,
+      });
+    });
     return list;
-  }, [data.pengurus, data.anggota]);
+  }, [data.anggota, data.pembina]);
 
   const filteredRecipients = useMemo(() => {
     const q = recipientSearch.trim().toLowerCase();
@@ -1453,14 +1455,16 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-xs font-medium text-[#E5CDD5]">
-                Penerima (Anggota & Pengurus terhubung ke No. WhatsApp)
+                Tabel Pilihan Penerima (Anggota &amp; Pembina)
               </label>
               <div className="flex items-center gap-2 text-[11px]">
                 <button
                   type="button"
                   onClick={() =>
                     setSelectedRecipients(
-                      allRecipients.filter((r) => Boolean(r.noTelepon)).map((r) => r.key)
+                      allRecipients
+                        .filter((r) => Boolean(normalizeWhatsAppNumber(r.noTelepon)))
+                        .map((r) => r.key)
                     )
                   }
                   className="text-rose-300 hover:underline font-medium"
@@ -1484,49 +1488,103 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 type="text"
                 value={recipientSearch}
                 onChange={(e) => setRecipientSearch(e.target.value)}
-                placeholder="Cari nama pengurus / anggota atau nomor WhatsApp..."
+                placeholder="Cari nama anggota / pembina atau nomor WhatsApp..."
                 className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[#4E2231] bg-[#14050A] text-[#FAF2F5] placeholder:text-[#9C7683] text-xs focus:outline-none focus:border-[#C81E4B]"
               />
             </div>
 
-            <div className="max-h-52 overflow-y-auto rounded-xl border border-[#3D1A26] bg-[#14050A] divide-y divide-[#2B1019]">
-              {filteredRecipients.map((r) => {
-                const checked = selectedRecipients.includes(r.key);
-                const hasWa = Boolean(normalizeWhatsAppNumber(r.noTelepon));
-                return (
-                  <label
-                    key={r.key}
-                    className={`px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#230B14] transition-colors ${
-                      checked ? 'bg-[#2C101A]/75' : ''
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
+            <div className="max-h-56 overflow-y-auto rounded-xl border border-[#3D1A26] bg-[#14050A]">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="sticky top-0 bg-[#1B080F] border-b border-[#3D1A26] text-[11px] font-semibold text-[#B894A1]">
+                  <tr>
+                    <th className="py-2 px-3 w-8">
                       <input
                         type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleRecipient(r.key)}
-                        className="w-4 h-4 accent-[#800020] shrink-0"
+                        aria-label="Pilih semua penerima yang tampil"
+                        checked={
+                          filteredRecipients.length > 0 &&
+                          filteredRecipients.every((r) => selectedRecipients.includes(r.key))
+                        }
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            const visibleKeys = filteredRecipients.map((r) => r.key);
+                            setSelectedRecipients((prev) =>
+                              Array.from(new Set([...prev, ...visibleKeys]))
+                            );
+                          } else {
+                            const visibleSet = new Set(filteredRecipients.map((r) => r.key));
+                            setSelectedRecipients((prev) =>
+                              prev.filter((k) => !visibleSet.has(k))
+                            );
+                          }
+                        }}
+                        className="w-4 h-4 accent-[#800020]"
                       />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-white text-xs truncate">{r.nama}</span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#361320] text-rose-200 shrink-0">
-                            {r.kategori}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-[#9C7683] truncate">{r.peran}</div>
-                      </div>
-                    </div>
-                    <span
-                      className={`text-xs font-mono tabular-nums shrink-0 ${
-                        hasWa ? 'text-emerald-400' : 'text-[#7A5662]'
-                      }`}
-                    >
-                      {r.noTelepon || 'Belum ada WA'}
-                    </span>
-                  </label>
-                );
-              })}
+                    </th>
+                    <th className="py-2 px-2">Nama</th>
+                    <th className="py-2 px-2">Kategori</th>
+                    <th className="py-2 px-2">Keterangan</th>
+                    <th className="py-2 px-3 text-right">No. WhatsApp</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#2B1019]">
+                  {filteredRecipients.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-6 px-4 text-center text-[#9C7683]">
+                        Tidak ada data anggota atau pembina yang sesuai pencarian.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredRecipients.map((r) => {
+                      const checked = selectedRecipients.includes(r.key);
+                      const hasWa = Boolean(normalizeWhatsAppNumber(r.noTelepon));
+                      return (
+                        <tr
+                          key={r.key}
+                          onClick={() => toggleRecipient(r.key)}
+                          className={`cursor-pointer hover:bg-[#230B14] transition-colors ${
+                            checked ? 'bg-[#2C101A]/75' : ''
+                          }`}
+                        >
+                          <td className="py-2.5 px-3" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleRecipient(r.key)}
+                              aria-label={`Pilih ${r.nama}`}
+                              className="w-4 h-4 accent-[#800020]"
+                            />
+                          </td>
+                          <td className="py-2.5 px-2 font-medium text-white whitespace-nowrap">
+                            {r.nama}
+                          </td>
+                          <td className="py-2.5 px-2 whitespace-nowrap">
+                            <span
+                              className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
+                                r.kategori === 'Pembina'
+                                  ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                                  : 'bg-[#361320] text-rose-200'
+                              }`}
+                            >
+                              {r.kategori}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-2 text-[11px] text-[#9C7683] max-w-[180px] truncate">
+                            {r.peran}
+                          </td>
+                          <td
+                            className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                              hasWa ? 'text-emerald-400' : 'text-[#7A5662]'
+                            }`}
+                          >
+                            {r.noTelepon || 'Belum ada WA'}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
 
@@ -1550,44 +1608,73 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             </pre>
           </div>
 
-          {selectedRecipientObjects.length > 0 && (
-            <div className="space-y-2">
-              <div className="text-xs font-semibold text-emerald-400">
-                Tautan Kirim WhatsApp ({selectedRecipientObjects.length} penerima ditandai):
+          {selectedRecipientObjects.length > 0 && (() => {
+            const validRecipients = selectedRecipientObjects
+              .map((rec) => ({
+                rec,
+                waDigits: normalizeWhatsAppNumber(rec.noTelepon),
+              }))
+              .filter(
+                (item): item is { rec: UndanganRecipient; waDigits: string } =>
+                  Boolean(item.waDigits)
+              );
+
+            const missingWaCount = selectedRecipientObjects.length - validRecipients.length;
+            const bulkWaUrl =
+              validRecipients.length === 1
+                ? `https://wa.me/${validRecipients[0].waDigits}?text=${encodeURIComponent(
+                    buildUndanganMessage(validRecipients[0].rec.nama)
+                  )}`
+                : `https://wa.me/?text=${encodeURIComponent(buildUndanganMessage())}`;
+
+            return (
+              <div className="rounded-xl border border-[#3D1A26] bg-[#14050A] p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-emerald-400">
+                    {validRecipients.length} penerima siap dikirim
+                    {missingWaCount > 0 ? ` (${missingWaCount} belum memiliki No. WA)` : ''}
+                  </span>
+                  <span className="text-[11px] text-[#B894A1] truncate max-w-xs">
+                    {validRecipients.map((v) => v.rec.nama).join(', ')}
+                  </span>
+                </div>
+
+                {validRecipients.length > 0 ? (
+                  <a
+                    href={bulkWaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={async () => {
+                      const summaryText = `${buildUndanganMessage()}\n\nDaftar Penerima (${validRecipients.length}):\n${validRecipients
+                        .map((v) => `- ${v.rec.nama} (${v.rec.kategori}): +${v.waDigits}`)
+                        .join('\n')}`;
+                      await copyJSONToClipboard(summaryText);
+                      onNotify(
+                        `Membuka WhatsApp untuk mengirim ke ${validRecipients.length} penerima & daftar nomor telah disalin.`,
+                        'success'
+                      );
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs sm:text-sm font-semibold transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>
+                      Kirim Undangan WhatsApp ke Semua ({validRecipients.length} Penerima)
+                    </span>
+                    <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" />
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#2C101A] text-[#9C7683] text-xs font-semibold cursor-not-allowed"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Penerima yang dipilih belum memiliki nomor WhatsApp</span>
+                  </button>
+                )}
               </div>
-              <div className="max-h-40 overflow-y-auto flex flex-wrap gap-2">
-                {selectedRecipientObjects.map((rec) => {
-                  const waDigits = normalizeWhatsAppNumber(rec.noTelepon);
-                  if (!waDigits) {
-                    return (
-                      <span
-                        key={rec.key}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#3D1A26] bg-[#16070C] text-xs text-[#8E6774]"
-                      >
-                        {rec.nama} (No. WA kosong)
-                      </span>
-                    );
-                  }
-                  const waUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(
-                    buildUndanganMessage(rec.nama)
-                  )}`;
-                  return (
-                    <a
-                      key={rec.key}
-                      href={waUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 text-white text-xs font-medium transition-colors"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      <span>Kirim ke {rec.nama}</span>
-                      <ExternalLink className="w-3 h-3 opacity-80" />
-                    </a>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           <div className="pt-2 flex justify-end">
             <button

@@ -3,11 +3,10 @@ import {
   Activity,
   ArrowRight,
   Briefcase,
+  Building2,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  Compass,
-  Flag,
   MapPin,
   RefreshCw,
   Users,
@@ -428,6 +427,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onSync,
 }) => {
   const pengurusAktif = data.pengurus.filter((p) => p.status === 'Aktif');
+  const anggotaAktif = data.anggota.filter((a) => a.status === 'Aktif');
   const ambalanList = data.organisasi.filter((o) => o.jenis.includes('Ambalan'));
   const ambalanPaCount = ambalanList.filter((o) => o.jenis === 'Ambalan (Pa)').length;
   const ambalanPiCount = ambalanList.filter((o) => o.jenis === 'Ambalan (Pi)').length;
@@ -438,7 +438,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   );
   const sakaCount = sakaSakoList.filter((o) => o.jenis === 'Satuan Karya (Saka)').length;
   const sakoCount = sakaSakoList.filter((o) => o.jenis === 'Satuan Komunitas (Sako)').length;
-  const sakaSakoAnggotaTotal = sakaSakoList.reduce((sum, o) => sum + Number(o.jumlahAnggota || 0), 0);
+  const dewanKerjaCount = data.organisasi.filter((o) => o.jenis === 'Dewan Kerja Ranting').length;
 
   const totalPa = data.anggota.filter((a) => a.gender === 'Pa').length;
   const totalPi = data.anggota.filter((a) => a.gender === 'Pi').length;
@@ -828,11 +828,39 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* 4-Column KPI Grid */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* 1. Kalkulasi Data Pengurus */}
+        {/* 1. Kalkulasi Data Anggota */}
         <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-5 flex flex-col justify-between">
           <div>
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-lg bg-[#800020]/30 border border-[#B91C4A]/35 flex items-center justify-center text-rose-300 shrink-0">
+                <Users className="w-4 h-4" />
+              </div>
+              <span className="text-xs font-medium text-[#E5CDD5]">Data Anggota</span>
+            </div>
+            <div className="mt-4 text-3xl font-bold text-white tabular-nums tracking-tight">
+              {totalAnggota}
+            </div>
+            <div className="mt-1 text-xs text-[#B894A1] tabular-nums">
+              {anggotaAktif.length} aktif · {totalPa} Pa · {totalPi} Pi
+            </div>
+          </div>
+          <div className="mt-4 pt-3 border-t border-[#331520]">
+            <button
+              type="button"
+              onClick={() => onNavigate('keanggotaan', 'kelola-anggota')}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-300 hover:text-rose-200 transition-colors"
+            >
+              <span>Lihat detail</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* 2. Kalkulasi Data Pengurus */}
+        <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/25 flex items-center justify-center text-rose-300 shrink-0">
                 <Briefcase className="w-4 h-4" />
               </div>
               <span className="text-xs font-medium text-[#E5CDD5]">Data Pengurus</span>
@@ -856,54 +884,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* 2. Kalkulasi Data Ambalan */}
-        <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/25 flex items-center justify-center text-rose-300 shrink-0">
-                <Flag className="w-4 h-4" />
-              </div>
-              <span className="text-xs font-medium text-[#E5CDD5]">Data Ambalan</span>
-            </div>
-            <div className="mt-4 text-3xl font-bold text-white tabular-nums tracking-tight">
-              {ambalanList.length}
-            </div>
-            <div className="mt-1 text-xs text-[#B894A1] tabular-nums">
-              {ambalanPaCount} Pa · {ambalanPiCount} Pi · {ambalanAnggotaTotal} anggota
-            </div>
-          </div>
-          <div className="mt-4 pt-3 border-t border-[#331520]">
-            <button
-              type="button"
-              onClick={() => onNavigate('dashboard', 'ambalan')}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-300 hover:text-rose-200 transition-colors"
-            >
-              <span>Lihat detail</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        {/* 3. Kalkulasi Saka / Sako */}
+        {/* 3. Kalkulasi Data Organisasi */}
         <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-5 flex flex-col justify-between">
           <div>
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/25 flex items-center justify-center text-amber-300 shrink-0">
-                <Compass className="w-4 h-4" />
+                <Building2 className="w-4 h-4" />
               </div>
-              <span className="text-xs font-medium text-[#E5CDD5]">Saka / Sako</span>
+              <span className="text-xs font-medium text-[#E5CDD5]">Data Organisasi</span>
             </div>
             <div className="mt-4 text-3xl font-bold text-white tabular-nums tracking-tight">
-              {sakaSakoList.length}
+              {data.organisasi.length}
             </div>
             <div className="mt-1 text-xs text-[#B894A1] tabular-nums">
-              {sakaCount} Saka · {sakoCount} Sako · {sakaSakoAnggotaTotal} anggota
+              {ambalanList.length} Ambalan · {sakaSakoList.length} Saka/Sako
+              {dewanKerjaCount > 0 ? ` · ${dewanKerjaCount} DKR` : ''}
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-[#331520]">
             <button
               type="button"
-              onClick={() => onNavigate('dashboard', 'saka-sako')}
+              onClick={() => onNavigate('kepengurusan', 'kelola-organisasi')}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-300 hover:text-rose-200 transition-colors"
             >
               <span>Lihat detail</span>

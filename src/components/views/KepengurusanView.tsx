@@ -1056,6 +1056,7 @@ const OrganisasiForm: React.FC<OrganisasiFormProps> = ({
                     <option value="Ambalan (Pi)">Ambalan (Pi)</option>
                     <option value="Satuan Karya (Saka)">Satuan Karya (Saka)</option>
                     <option value="Satuan Komunitas (Sako)">Satuan Komunitas (Sako)</option>
+                    <option value="Dewan Kerja Ranting">Dewan Kerja Ranting</option>
                     <option value="Unit Kegiatan">Unit Kegiatan</option>
                   </select>
                 </div>
@@ -1614,6 +1615,7 @@ export const KepengurusanView: React.FC<KepengurusanViewProps> = ({
               <option value="Ambalan (Pi)">Ambalan (Pi)</option>
               <option value="Satuan Karya (Saka)">Satuan Karya (Saka)</option>
               <option value="Satuan Komunitas (Sako)">Satuan Komunitas (Sako)</option>
+              <option value="Dewan Kerja Ranting">Dewan Kerja Ranting</option>
               <option value="Unit Kegiatan">Unit Kegiatan</option>
             </select>
           </div>

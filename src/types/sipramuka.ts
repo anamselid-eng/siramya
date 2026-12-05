@@ -101,6 +101,7 @@ export interface Organisasi {
     | 'Ambalan (Pi)'
     | 'Satuan Karya (Saka)'
     | 'Satuan Komunitas (Sako)'
+    | 'Dewan Kerja Ranting'
     | 'Unit Kegiatan';
   organisasiInduk?: string;
   provinsi?: string;

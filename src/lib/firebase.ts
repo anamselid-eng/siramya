@@ -39,6 +39,9 @@ export const FIRESTORE_COLLECTIONS = {
   suratMenyurat: 'suratMenyurat',
   dokumenKegiatan: 'dokumenKegiatan',
   notulensiRapat: 'notulensiRapat',
+  iuranAnggota: 'iuranAnggota',
+  anggaranKegiatan: 'anggaranKegiatan',
+  transaksiKeuangan: 'transaksiKeuangan',
   pengaturan: 'pengaturan',
 } as const;
 
@@ -57,6 +60,9 @@ export const DATA_COLLECTION_KEYS = [
   'suratMenyurat',
   'dokumenKegiatan',
   'notulensiRapat',
+  'iuranAnggota',
+  'anggaranKegiatan',
+  'transaksiKeuangan',
 ] as const;
 
 export type DataCollectionKey = (typeof DATA_COLLECTION_KEYS)[number];

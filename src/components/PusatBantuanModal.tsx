@@ -256,7 +256,7 @@ export const PusatBantuanModal: React.FC<PusatBantuanModalProps> = ({
                     <h4 className="font-semibold text-white text-sm">Menambah atau Mengedit Pembina</h4>
                   </div>
                   <div className="text-xs text-[#DFC7CF] pl-8 space-y-1.5">
-                    <p>Buka submenu <strong>Kepengurusan → Kelola Pembina</strong>.</p>
+                    <p>Buka submenu <strong>Organisasi → Kelola Pembina</strong>.</p>
                     <p>Klik tombol <strong>+ Tambah Pembina</strong> di kanan atas tabel.</p>
                     <p>Lengkapi Nama Lengkap, NTA, Satuan Binaan (misal: Pasukan Penggalang Putra), Status Kualifikasi (KPD/KPL/KMD/KML), No Telepon, dan unggah foto profil.</p>
                   </div>
@@ -267,13 +267,13 @@ export const PusatBantuanModal: React.FC<PusatBantuanModalProps> = ({
                     <span className="w-6 h-6 rounded-full bg-[#800020] text-white text-xs font-bold flex items-center justify-center shrink-0">
                       2
                     </span>
-                    <h4 className="font-semibold text-white text-sm">Menambah Pengurus & Menetapkan Jabatan</h4>
+                    <h4 className="font-semibold text-white text-sm">Menambah Pengurus Organisasi</h4>
                   </div>
                   <div className="text-xs text-[#DFC7CF] pl-8 space-y-1.5">
-                    <p>Buka submenu <strong>Kepengurusan → Kelola Pengurus</strong>.</p>
-                    <p>Klik <strong>+ Tambah Pengurus</strong>.</p>
-                    <p>Tentukan Jabatan (misal: Ketua Dewan Kerja, Sekretaris, Bendahara), Masa Bakti, Nomor Surat Keputusan (SK), dan Organisasi.</p>
-                    <p>Pada kartu KTA Pengurus, jabatan otomatis ditampilkan di posisi yang proporsional di atas nama organisasi.</p>
+                    <p>Buka submenu <strong>Organisasi → Kelola Organisasi</strong>.</p>
+                    <p>Klik <strong>Tambah Pengurus</strong> pada kartu organisasi terkait.</p>
+                    <p>Pilih anggota serta tentukan Jabatan (misal: Ketua Dewan Kerja, Sekretaris, Bendahara) dan Masa Bakti.</p>
+                    <p>Daftar pengurus dapat langsung ditinjau melalui tombol <strong>Lihat Pengurus</strong> maupun profil organisasi.</p>
                   </div>
                 </div>
 
@@ -282,10 +282,10 @@ export const PusatBantuanModal: React.FC<PusatBantuanModalProps> = ({
                     <span className="w-6 h-6 rounded-full bg-[#800020] text-white text-xs font-bold flex items-center justify-center shrink-0">
                       3
                     </span>
-                    <h4 className="font-semibold text-white text-sm">Melihat Kartu KTA Pengurus / Pembina</h4>
+                    <h4 className="font-semibold text-white text-sm">Melihat Kartu KTA Pembina</h4>
                   </div>
                   <div className="text-xs text-[#DFC7CF] pl-8 space-y-1.5">
-                    <p>Klik nama pengurus atau tombol <strong>Aksi → Detail KTA</strong> pada baris tabel.</p>
+                    <p>Klik tombol <strong>Lihat Profil & KTA</strong> pada baris tabel Pembina.</p>
                     <p>Dialog Pop-up di tengah akan menampilkan KTA Virtual lengkap dengan tombol <strong>Unduh PNG</strong> dan <strong>Cetak Kartu</strong>.</p>
                   </div>
                 </div>
@@ -294,7 +294,7 @@ export const PusatBantuanModal: React.FC<PusatBantuanModalProps> = ({
               <div className="flex flex-wrap gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={() => handleAction('kepengurusan', 'pembina')}
+                  onClick={() => handleAction('organisasi', 'pembina')}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2A1019] border border-[#4E2231] hover:bg-[#361320] text-xs font-semibold text-white transition-all"
                 >
                   <span>Buka Kelola Pembina</span>
@@ -302,10 +302,10 @@ export const PusatBantuanModal: React.FC<PusatBantuanModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleAction('kepengurusan', 'pengurus')}
+                  onClick={() => handleAction('organisasi', 'ambacana')}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-xs font-semibold text-white transition-all"
                 >
-                  <span>Buka Kelola Pengurus</span>
+                  <span>Buka Kelola Organisasi</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -338,7 +338,7 @@ export const PusatBantuanModal: React.FC<PusatBantuanModalProps> = ({
                     <h4 className="font-semibold text-white text-sm">Pendaftaran Anggota Baru</h4>
                   </div>
                   <div className="text-xs text-[#DFC7CF] pl-8 space-y-1.5">
-                    <p>Buka submenu <strong>Keanggotaan → Data Anggota</strong>.</p>
+                    <p>Buka submenu <strong>Organisasi → Kelola Anggota</strong>.</p>
                     <p>Klik tombol <strong>+ Tambah Anggota</strong>.</p>
                     <p>Isi <strong>NTA</strong> (Nomor Tanda Anggota), <strong>Nama Lengkap</strong>, <strong>Golongan</strong> (Siaga, Penggalang, Penegak, atau Pandega), <strong>Gugus Depan</strong>, dan tanggal lahir.</p>
                   </div>
@@ -388,7 +388,7 @@ export const PusatBantuanModal: React.FC<PusatBantuanModalProps> = ({
               <div className="flex flex-wrap gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={() => handleAction('keanggotaan', 'kelola-anggota')}
+                  onClick={() => handleAction('organisasi', 'kelola-anggota')}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-950 text-white text-xs font-semibold hover:from-emerald-700 hover:to-emerald-900 transition-all"
                 >
                   <span>Buka Kelola Anggota</span>

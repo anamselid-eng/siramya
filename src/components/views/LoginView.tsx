@@ -571,7 +571,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       </div>
 
       <footer className="relative z-10 text-center text-[11px] text-[#9C7683] pb-2">
-        SIPRAMYA · Sistem Administrasi & Manajemen Gugus Depan
+        © 2026 Anamsel Creative Studio. All rights reserved.
       </footer>
     </div>
   );

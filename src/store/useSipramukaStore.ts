@@ -9,10 +9,12 @@ import {
 } from '../lib/firebase';
 import {
   Agenda,
+  AnggaranKegiatan,
   Anggota,
   CheckInResult,
   DokumenKegiatan,
   Inventaris,
+  IuranAnggota,
   KategoriInventaris,
   KondisiAset,
   NotulensiRapat,
@@ -27,13 +29,18 @@ import {
   SipramukaData,
   SuratMenyurat,
   ToastItem,
+  TransaksiKeuangan,
 } from '../types/sipramuka';
 import { formatJakartaTimeNow, generateTicketCode, todayISODate } from '../utils/exportUtils';
 import {
+  deleteDokumenChunksFromFirestore,
+  deleteSuratChunksFromFirestore,
   fetchAllFromFirestoreOnce,
   patchFirestoreDoc,
   removeFirestoreDoc,
+  saveDokumenWithChunksToFirestore,
   savePengaturanToFirestore,
+  saveSuratWithChunksToFirestore,
   seedFirestoreIfEmpty,
   upsertFirestoreDoc,
   writeFullDatasetToFirestore,
@@ -111,6 +118,9 @@ function getInitialEmptyState(): SipramukaData {
     suratMenyurat: [],
     dokumenKegiatan: [],
     notulensiRapat: [],
+    iuranAnggota: [],
+    anggaranKegiatan: [],
+    transaksiKeuangan: [],
     pengaturanAgenda: {
       ...INITIAL_SEED_DATA.pengaturanAgenda,
       themeMode: cachedTheme,
@@ -139,6 +149,9 @@ function readOfflineCache(): SipramukaData | null {
       suratMenyurat: Array.isArray(parsed.suratMenyurat) ? parsed.suratMenyurat : [],
       dokumenKegiatan: Array.isArray(parsed.dokumenKegiatan) ? parsed.dokumenKegiatan : [],
       notulensiRapat: Array.isArray(parsed.notulensiRapat) ? parsed.notulensiRapat : [],
+      iuranAnggota: Array.isArray(parsed.iuranAnggota) ? parsed.iuranAnggota : [],
+      anggaranKegiatan: Array.isArray(parsed.anggaranKegiatan) ? parsed.anggaranKegiatan : [],
+      transaksiKeuangan: Array.isArray(parsed.transaksiKeuangan) ? parsed.transaksiKeuangan : [],
       pengaturanAgenda: {
         ...INITIAL_SEED_DATA.pengaturanAgenda,
         ...(parsed.pengaturanAgenda ?? {}),
@@ -162,6 +175,8 @@ export function useSipramukaStore() {
 
   const pendingSettingsRef = useRef<Partial<PengaturanAgenda>>({});
   const settingsDebounceRef = useRef<number | null>(null);
+  const suratPdfCacheRef = useRef<Map<number, string>>(new Map());
+  const dokumenPdfCacheRef = useRef<Map<number, string>>(new Map());
 
   const addToast = useCallback((message: string, type: ToastItem['type'] = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -179,7 +194,22 @@ export function useSipramukaStore() {
   useEffect(() => {
     if (isInitialLoading) return;
     try {
-      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(data));
+      const cachePayload: SipramukaData = {
+        ...data,
+        suratMenyurat: data.suratMenyurat.map((s) =>
+          (s.lampiranChunkCount && s.lampiranChunkCount > 0) ||
+          (s.lampiranDataUrl && s.lampiranDataUrl.length > 650_000)
+            ? { ...s, lampiranDataUrl: undefined }
+            : s
+        ),
+        dokumenKegiatan: data.dokumenKegiatan.map((d) =>
+          (d.lampiranChunkCount && d.lampiranChunkCount > 0) ||
+          (d.lampiranDataUrl && d.lampiranDataUrl.length > 650_000)
+            ? { ...d, lampiranDataUrl: undefined }
+            : d
+        ),
+      };
+      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(cachePayload));
       if (data.pengaturanAgenda.themeMode) {
         localStorage.setItem(THEME_CACHE_KEY, data.pengaturanAgenda.themeMode);
       }
@@ -234,9 +264,33 @@ export function useSipramukaStore() {
             if (cancelled) return;
             const items = snapshot.docs.map((d) => d.data());
             items.sort((a, b) => Number(a.id ?? 0) - Number(b.id ?? 0));
+            const hydratedItems =
+              colKey === 'suratMenyurat'
+                ? items.map((raw) => {
+                    const s = raw as SuratMenyurat;
+                    if (!s.lampiranDataUrl && s.lampiranChunkCount && s.lampiranChunkCount > 0) {
+                      const cachedUrl = suratPdfCacheRef.current.get(s.id);
+                      if (cachedUrl) {
+                        return { ...s, lampiranDataUrl: cachedUrl };
+                      }
+                    }
+                    return raw;
+                  })
+                : colKey === 'dokumenKegiatan'
+                  ? items.map((raw) => {
+                      const d = raw as DokumenKegiatan;
+                      if (!d.lampiranDataUrl && d.lampiranChunkCount && d.lampiranChunkCount > 0) {
+                        const cachedUrl = dokumenPdfCacheRef.current.get(d.id);
+                        if (cachedUrl) {
+                          return { ...d, lampiranDataUrl: cachedUrl };
+                        }
+                      }
+                      return raw;
+                    })
+                  : items;
             setData((prev) => ({
               ...prev,
-              [colKey]: items,
+              [colKey]: hydratedItems,
               lastSyncedAt: new Date().toISOString(),
             }));
             setFirestoreError(null);
@@ -839,15 +893,19 @@ export function useSipramukaStore() {
     [addToast, handlePersistError]
   );
 
-  // Surat Masuk & Keluar CRUD
+  // Surat Masuk & Keluar CRUD (mendukung lampiran PDF hingga 5 MB via chunk Firestore)
   const addSurat = useCallback(
     (payload: Omit<SuratMenyurat, 'id'>) => {
-      const item: SuratMenyurat = { ...payload, id: Date.now() };
+      const id = Date.now();
+      const item: SuratMenyurat = { ...payload, id };
+      if (item.lampiranDataUrl && item.lampiranDataUrl.length > 650_000) {
+        suratPdfCacheRef.current.set(id, item.lampiranDataUrl);
+      }
       setData((prev) => ({
         ...prev,
         suratMenyurat: [...prev.suratMenyurat, item],
       }));
-      void upsertFirestoreDoc('suratMenyurat', item).catch((err) =>
+      void saveSuratWithChunksToFirestore(item).catch((err) =>
         handlePersistError('arsip surat', err)
       );
       addToast('Arsip surat disimpan ke Firestore.', 'success');
@@ -857,15 +915,31 @@ export function useSipramukaStore() {
 
   const updateSurat = useCallback(
     (id: number, updates: Partial<SuratMenyurat>) => {
+      const existing = dataRef.current.suratMenyurat.find((item) => item.id === id);
+      const merged: SuratMenyurat | null = existing ? { ...existing, ...updates } : null;
+
+      if (merged?.lampiranDataUrl && merged.lampiranDataUrl.length > 650_000) {
+        suratPdfCacheRef.current.set(id, merged.lampiranDataUrl);
+      } else {
+        suratPdfCacheRef.current.delete(id);
+      }
+
       setData((prev) => ({
         ...prev,
         suratMenyurat: prev.suratMenyurat.map((item) =>
           item.id === id ? { ...item, ...updates } : item
         ),
       }));
-      void patchFirestoreDoc('suratMenyurat', id, updates as Record<string, unknown>).catch((err) =>
-        handlePersistError('pembaruan surat', err)
-      );
+
+      if (merged) {
+        void saveSuratWithChunksToFirestore(merged).catch((err) =>
+          handlePersistError('pembaruan surat', err)
+        );
+      } else {
+        void patchFirestoreDoc('suratMenyurat', id, updates as Record<string, unknown>).catch(
+          (err) => handlePersistError('pembaruan surat', err)
+        );
+      }
       addToast('Arsip surat diperbarui di Firestore.', 'success');
     },
     [addToast, handlePersistError]
@@ -873,19 +947,21 @@ export function useSipramukaStore() {
 
   const deleteSurat = useCallback(
     (id: number) => {
+      suratPdfCacheRef.current.delete(id);
       setData((prev) => ({
         ...prev,
         suratMenyurat: prev.suratMenyurat.filter((item) => item.id !== id),
       }));
-      void removeFirestoreDoc('suratMenyurat', id).catch((err) =>
-        handlePersistError('penghapusan surat', err)
-      );
+      void Promise.all([
+        removeFirestoreDoc('suratMenyurat', id),
+        deleteSuratChunksFromFirestore(id),
+      ]).catch((err) => handlePersistError('penghapusan surat', err));
       addToast('Arsip surat dihapus dari Firestore.', 'info');
     },
     [addToast, handlePersistError]
   );
 
-  // E-Proposal & LPJ CRUD
+  // E-Proposal & LPJ CRUD (mendukung lampiran PDF hingga 10 MB via chunk Firestore)
   const addDokumenKegiatan = useCallback(
     (payload: Omit<DokumenKegiatan, 'id'>) => {
       const current = dataRef.current;
@@ -893,12 +969,25 @@ export function useSipramukaStore() {
       const autoKode =
         payload.kodeDokumen?.trim() ||
         `${prefix}-${new Date().getFullYear()}-${String(current.dokumenKegiatan.length + 1).padStart(2, '0')}`;
-      const item: DokumenKegiatan = { ...payload, kodeDokumen: autoKode, id: Date.now() };
+      const id = Date.now();
+      const chunkCount =
+        payload.lampiranDataUrl && payload.lampiranDataUrl.length > 650_000
+          ? Math.ceil(payload.lampiranDataUrl.length / 650_000)
+          : undefined;
+      const item: DokumenKegiatan = {
+        ...payload,
+        kodeDokumen: autoKode,
+        id,
+        lampiranChunkCount: chunkCount,
+      };
+      if (item.lampiranDataUrl && item.lampiranDataUrl.length > 650_000) {
+        dokumenPdfCacheRef.current.set(id, item.lampiranDataUrl);
+      }
       setData((prev) => ({
         ...prev,
         dokumenKegiatan: [...prev.dokumenKegiatan, item],
       }));
-      void upsertFirestoreDoc('dokumenKegiatan', item).catch((err) =>
+      void saveDokumenWithChunksToFirestore(item).catch((err) =>
         handlePersistError('e-proposal & LPJ', err)
       );
       addToast(`${payload.jenis} berhasil diajukan & disimpan ke Firestore.`, 'success');
@@ -908,15 +997,35 @@ export function useSipramukaStore() {
 
   const updateDokumenKegiatan = useCallback(
     (id: number, updates: Partial<DokumenKegiatan>) => {
+      const existing = dataRef.current.dokumenKegiatan.find((item) => item.id === id);
+      const merged: DokumenKegiatan | null = existing ? { ...existing, ...updates } : null;
+
+      if (merged) {
+        if (merged.lampiranDataUrl && merged.lampiranDataUrl.length > 650_000) {
+          merged.lampiranChunkCount = Math.ceil(merged.lampiranDataUrl.length / 650_000);
+          dokumenPdfCacheRef.current.set(id, merged.lampiranDataUrl);
+        } else {
+          merged.lampiranChunkCount = undefined;
+          dokumenPdfCacheRef.current.delete(id);
+        }
+      }
+
       setData((prev) => ({
         ...prev,
         dokumenKegiatan: prev.dokumenKegiatan.map((item) =>
-          item.id === id ? { ...item, ...updates } : item
+          item.id === id ? (merged ?? { ...item, ...updates }) : item
         ),
       }));
-      void patchFirestoreDoc('dokumenKegiatan', id, updates as Record<string, unknown>).catch(
-        (err) => handlePersistError('pembaruan e-proposal & LPJ', err)
-      );
+
+      if (merged) {
+        void saveDokumenWithChunksToFirestore(merged).catch((err) =>
+          handlePersistError('pembaruan e-proposal & LPJ', err)
+        );
+      } else {
+        void patchFirestoreDoc('dokumenKegiatan', id, updates as Record<string, unknown>).catch(
+          (err) => handlePersistError('pembaruan e-proposal & LPJ', err)
+        );
+      }
       addToast('Dokumen kegiatan diperbarui di Firestore.', 'success');
     },
     [addToast, handlePersistError]
@@ -924,13 +1033,15 @@ export function useSipramukaStore() {
 
   const deleteDokumenKegiatan = useCallback(
     (id: number) => {
+      dokumenPdfCacheRef.current.delete(id);
       setData((prev) => ({
         ...prev,
         dokumenKegiatan: prev.dokumenKegiatan.filter((item) => item.id !== id),
       }));
-      void removeFirestoreDoc('dokumenKegiatan', id).catch((err) =>
-        handlePersistError('penghapusan dokumen kegiatan', err)
-      );
+      void Promise.all([
+        removeFirestoreDoc('dokumenKegiatan', id),
+        deleteDokumenChunksFromFirestore(id),
+      ]).catch((err) => handlePersistError('penghapusan dokumen kegiatan', err));
       addToast('Dokumen kegiatan dihapus dari Firestore.', 'info');
     },
     [addToast, handlePersistError]
@@ -982,6 +1093,270 @@ export function useSipramukaStore() {
     [addToast, handlePersistError]
   );
 
+  // Keuangan: Iuran Anggota CRUD (otomatis sinkron ke Keuangan Organisasi)
+  const addIuranAnggota = useCallback(
+    (payload: Omit<IuranAnggota, 'id'>) => {
+      const current = dataRef.current;
+      const nowId = Date.now();
+      const item: IuranAnggota = { ...payload, id: nowId };
+
+      let linkedTrx: TransaksiKeuangan | null = null;
+      if (item.status === 'Lunas' && Number(item.nominal) > 0) {
+        const trxTanggal = item.tanggalBayar || new Date().toISOString().slice(0, 10);
+        const trxYear = trxTanggal.slice(0, 4) || String(new Date().getFullYear());
+        const autoKode = `TRX-${trxYear}-${String(current.transaksiKeuangan.length + 1).padStart(2, '0')}`;
+        linkedTrx = {
+          id: nowId + 1,
+          kodeTransaksi: autoKode,
+          tanggal: trxTanggal,
+          jenis: 'Pemasukan',
+          kategori: 'Iuran & Kontribusi',
+          organisasiTerkait:
+            item.organisasi?.trim() || current.pengaturanAgenda.namaGugusDepan,
+          uraian: `Iuran Anggota ${item.namaAnggota} (${item.periode})`,
+          nominal: Number(item.nominal),
+          metode: item.metodePembayaran,
+          penanggungJawab: current.pengaturanAgenda.namaAdmin || 'Bendahara',
+          buktiRef: `IURAN-${item.id}`,
+          iuranId: item.id,
+        };
+      }
+
+      setData((prev) => ({
+        ...prev,
+        iuranAnggota: [...prev.iuranAnggota, item],
+        transaksiKeuangan: linkedTrx
+          ? [...prev.transaksiKeuangan, linkedTrx]
+          : prev.transaksiKeuangan,
+      }));
+      void upsertFirestoreDoc('iuranAnggota', item).catch((err) =>
+        handlePersistError('catatan iuran anggota', err)
+      );
+      if (linkedTrx) {
+        void upsertFirestoreDoc('transaksiKeuangan', linkedTrx).catch((err) =>
+          handlePersistError('transaksi keuangan organisasi', err)
+        );
+      }
+      addToast(
+        linkedTrx
+          ? 'Iuran anggota dan transaksi Keuangan Organisasi disimpan.'
+          : 'Catatan iuran anggota disimpan ke Firestore.',
+        'success'
+      );
+    },
+    [addToast, handlePersistError]
+  );
+
+  const updateIuranAnggota = useCallback(
+    (id: number, updates: Partial<IuranAnggota>) => {
+      const current = dataRef.current;
+      const existingIuran = current.iuranAnggota.find((item) => item.id === id);
+      const updatedIuran = existingIuran ? { ...existingIuran, ...updates } : null;
+      const existingLinkedTrx = current.transaksiKeuangan.find((t) => t.iuranId === id);
+
+      let trxPatch: Partial<TransaksiKeuangan> | null = null;
+      let trxToCreate: TransaksiKeuangan | null = null;
+      let trxToDeleteId: number | null = null;
+
+      if (updatedIuran) {
+        const shouldHaveTrx =
+          updatedIuran.status === 'Lunas' && Number(updatedIuran.nominal) > 0;
+        const trxTanggal =
+          updatedIuran.tanggalBayar || new Date().toISOString().slice(0, 10);
+        const trxOrganisasi =
+          updatedIuran.organisasi?.trim() || current.pengaturanAgenda.namaGugusDepan;
+        const trxUraian = `Iuran Anggota ${updatedIuran.namaAnggota} (${updatedIuran.periode})`;
+
+        if (shouldHaveTrx && existingLinkedTrx) {
+          trxPatch = {
+            tanggal: trxTanggal,
+            organisasiTerkait: trxOrganisasi,
+            uraian: trxUraian,
+            nominal: Number(updatedIuran.nominal),
+            metode: updatedIuran.metodePembayaran,
+          };
+        } else if (shouldHaveTrx && !existingLinkedTrx) {
+          const trxYear = trxTanggal.slice(0, 4) || String(new Date().getFullYear());
+          const autoKode = `TRX-${trxYear}-${String(current.transaksiKeuangan.length + 1).padStart(2, '0')}`;
+          trxToCreate = {
+            id: Date.now(),
+            kodeTransaksi: autoKode,
+            tanggal: trxTanggal,
+            jenis: 'Pemasukan',
+            kategori: 'Iuran & Kontribusi',
+            organisasiTerkait: trxOrganisasi,
+            uraian: trxUraian,
+            nominal: Number(updatedIuran.nominal),
+            metode: updatedIuran.metodePembayaran,
+            penanggungJawab: current.pengaturanAgenda.namaAdmin || 'Bendahara',
+            buktiRef: `IURAN-${id}`,
+            iuranId: id,
+          };
+        } else if (!shouldHaveTrx && existingLinkedTrx) {
+          trxToDeleteId = existingLinkedTrx.id;
+        }
+      }
+
+      setData((prev) => ({
+        ...prev,
+        iuranAnggota: prev.iuranAnggota.map((item) =>
+          item.id === id ? { ...item, ...updates } : item
+        ),
+        transaksiKeuangan: trxToDeleteId
+          ? prev.transaksiKeuangan.filter((t) => t.id !== trxToDeleteId)
+          : trxToCreate
+            ? [...prev.transaksiKeuangan, trxToCreate]
+            : trxPatch && existingLinkedTrx
+              ? prev.transaksiKeuangan.map((t) =>
+                  t.id === existingLinkedTrx.id ? { ...t, ...trxPatch } : t
+                )
+              : prev.transaksiKeuangan,
+      }));
+
+      void patchFirestoreDoc('iuranAnggota', id, updates as Record<string, unknown>).catch((err) =>
+        handlePersistError('pembaruan iuran anggota', err)
+      );
+      if (trxToDeleteId) {
+        void removeFirestoreDoc('transaksiKeuangan', trxToDeleteId).catch((err) =>
+          handlePersistError('penghapusan transaksi keuangan', err)
+        );
+      } else if (trxToCreate) {
+        void upsertFirestoreDoc('transaksiKeuangan', trxToCreate).catch((err) =>
+          handlePersistError('transaksi keuangan organisasi', err)
+        );
+      } else if (trxPatch && existingLinkedTrx) {
+        void patchFirestoreDoc(
+          'transaksiKeuangan',
+          existingLinkedTrx.id,
+          trxPatch as Record<string, unknown>
+        ).catch((err) => handlePersistError('pembaruan transaksi keuangan', err));
+      }
+      addToast('Data iuran anggota diperbarui di Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const deleteIuranAnggota = useCallback(
+    (id: number) => {
+      const linkedTrxList = dataRef.current.transaksiKeuangan.filter((t) => t.iuranId === id);
+      setData((prev) => ({
+        ...prev,
+        iuranAnggota: prev.iuranAnggota.filter((item) => item.id !== id),
+        transaksiKeuangan: prev.transaksiKeuangan.filter((t) => t.iuranId !== id),
+      }));
+      void removeFirestoreDoc('iuranAnggota', id).catch((err) =>
+        handlePersistError('penghapusan iuran anggota', err)
+      );
+      linkedTrxList.forEach((t) => {
+        void removeFirestoreDoc('transaksiKeuangan', t.id).catch((err) =>
+          handlePersistError('penghapusan transaksi keuangan', err)
+        );
+      });
+      addToast('Data iuran anggota dihapus dari Firestore.', 'info');
+    },
+    [addToast, handlePersistError]
+  );
+
+  // Keuangan: Anggaran Kegiatan CRUD
+  const addAnggaranKegiatan = useCallback(
+    (payload: Omit<AnggaranKegiatan, 'id'>) => {
+      const current = dataRef.current;
+      const autoKode =
+        payload.kodeAnggaran?.trim() ||
+        `RAB-${new Date().getFullYear()}-${String(current.anggaranKegiatan.length + 1).padStart(2, '0')}`;
+      const item: AnggaranKegiatan = { ...payload, kodeAnggaran: autoKode, id: Date.now() };
+      setData((prev) => ({
+        ...prev,
+        anggaranKegiatan: [...prev.anggaranKegiatan, item],
+      }));
+      void upsertFirestoreDoc('anggaranKegiatan', item).catch((err) =>
+        handlePersistError('anggaran kegiatan', err)
+      );
+      addToast('Anggaran kegiatan disimpan ke Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const updateAnggaranKegiatan = useCallback(
+    (id: number, updates: Partial<AnggaranKegiatan>) => {
+      setData((prev) => ({
+        ...prev,
+        anggaranKegiatan: prev.anggaranKegiatan.map((item) =>
+          item.id === id ? { ...item, ...updates } : item
+        ),
+      }));
+      void patchFirestoreDoc('anggaranKegiatan', id, updates as Record<string, unknown>).catch(
+        (err) => handlePersistError('pembaruan anggaran kegiatan', err)
+      );
+      addToast('Anggaran kegiatan diperbarui di Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const deleteAnggaranKegiatan = useCallback(
+    (id: number) => {
+      setData((prev) => ({
+        ...prev,
+        anggaranKegiatan: prev.anggaranKegiatan.filter((item) => item.id !== id),
+      }));
+      void removeFirestoreDoc('anggaranKegiatan', id).catch((err) =>
+        handlePersistError('penghapusan anggaran kegiatan', err)
+      );
+      addToast('Anggaran kegiatan dihapus dari Firestore.', 'info');
+    },
+    [addToast, handlePersistError]
+  );
+
+  // Keuangan: Transaksi Kas & Keuangan Organisasi CRUD
+  const addTransaksiKeuangan = useCallback(
+    (payload: Omit<TransaksiKeuangan, 'id'>) => {
+      const current = dataRef.current;
+      const autoKode =
+        payload.kodeTransaksi?.trim() ||
+        `TRX-${new Date().getFullYear()}-${String(current.transaksiKeuangan.length + 1).padStart(2, '0')}`;
+      const item: TransaksiKeuangan = { ...payload, kodeTransaksi: autoKode, id: Date.now() };
+      setData((prev) => ({
+        ...prev,
+        transaksiKeuangan: [...prev.transaksiKeuangan, item],
+      }));
+      void upsertFirestoreDoc('transaksiKeuangan', item).catch((err) =>
+        handlePersistError('transaksi keuangan organisasi', err)
+      );
+      addToast('Transaksi keuangan disimpan ke Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const updateTransaksiKeuangan = useCallback(
+    (id: number, updates: Partial<TransaksiKeuangan>) => {
+      setData((prev) => ({
+        ...prev,
+        transaksiKeuangan: prev.transaksiKeuangan.map((item) =>
+          item.id === id ? { ...item, ...updates } : item
+        ),
+      }));
+      void patchFirestoreDoc('transaksiKeuangan', id, updates as Record<string, unknown>).catch(
+        (err) => handlePersistError('pembaruan transaksi keuangan', err)
+      );
+      addToast('Transaksi keuangan diperbarui di Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const deleteTransaksiKeuangan = useCallback(
+    (id: number) => {
+      setData((prev) => ({
+        ...prev,
+        transaksiKeuangan: prev.transaksiKeuangan.filter((item) => item.id !== id),
+      }));
+      void removeFirestoreDoc('transaksiKeuangan', id).catch((err) =>
+        handlePersistError('penghapusan transaksi keuangan', err)
+      );
+      addToast('Transaksi keuangan dihapus dari Firestore.', 'info');
+    },
+    [addToast, handlePersistError]
+  );
+
   // Inventaris CRUD
   const addInventaris = useCallback(
     (payload: Omit<Inventaris, 'id'>) => {
@@ -1015,13 +1390,36 @@ export function useSipramukaStore() {
   const inspectInventaris = useCallback(
     (id: number, kondisi: KondisiAset) => {
       const today = todayISODate();
+      const currentItem = dataRef.current.inventaris.find((item) => item.id === id);
+      const syncedUnitItems =
+        currentItem && Array.isArray(currentItem.unitItems) && currentItem.unitItems.length > 0
+          ? currentItem.unitItems.map((u) => ({
+              ...u,
+              kondisi,
+              terakhirInspeksi: today,
+            }))
+          : undefined;
+
       setData((prev) => ({
         ...prev,
         inventaris: prev.inventaris.map((item) =>
-          item.id === id ? { ...item, kondisi, terakhirInspeksi: today } : item
+          item.id === id
+            ? {
+                ...item,
+                kondisi,
+                terakhirInspeksi: today,
+                ...(syncedUnitItems ? { unitItems: syncedUnitItems } : {}),
+              }
+            : item
         ),
       }));
-      void patchFirestoreDoc('inventaris', id, { kondisi, terakhirInspeksi: today }).catch((err) =>
+
+      const patchPayload: Record<string, unknown> = {
+        kondisi,
+        terakhirInspeksi: today,
+        ...(syncedUnitItems ? { unitItems: syncedUnitItems } : {}),
+      };
+      void patchFirestoreDoc('inventaris', id, patchPayload).catch((err) =>
         handlePersistError('inspeksi aset', err)
       );
       addToast(`Inspeksi tercatat: ${kondisi} (${today})`, 'success');
@@ -1382,6 +1780,15 @@ export function useSipramukaStore() {
           notulensiRapat: Array.isArray(parsed.notulensiRapat)
             ? parsed.notulensiRapat
             : current.notulensiRapat,
+          iuranAnggota: Array.isArray(parsed.iuranAnggota)
+            ? parsed.iuranAnggota
+            : current.iuranAnggota,
+          anggaranKegiatan: Array.isArray(parsed.anggaranKegiatan)
+            ? parsed.anggaranKegiatan
+            : current.anggaranKegiatan,
+          transaksiKeuangan: Array.isArray(parsed.transaksiKeuangan)
+            ? parsed.transaksiKeuangan
+            : current.transaksiKeuangan,
           pengaturanAgenda: {
             ...current.pengaturanAgenda,
             ...(parsed.pengaturanAgenda ?? {}),
@@ -1485,6 +1892,15 @@ export function useSipramukaStore() {
           notulensiRapat: Array.isArray(json.notulensiRapat)
             ? json.notulensiRapat
             : current.notulensiRapat,
+          iuranAnggota: Array.isArray(json.iuranAnggota)
+            ? json.iuranAnggota
+            : current.iuranAnggota,
+          anggaranKegiatan: Array.isArray(json.anggaranKegiatan)
+            ? json.anggaranKegiatan
+            : current.anggaranKegiatan,
+          transaksiKeuangan: Array.isArray(json.transaksiKeuangan)
+            ? json.transaksiKeuangan
+            : current.transaksiKeuangan,
           lastSyncedAt: new Date().toISOString(),
         };
 
@@ -1552,6 +1968,15 @@ export function useSipramukaStore() {
     addNotulensi,
     updateNotulensi,
     deleteNotulensi,
+    addIuranAnggota,
+    updateIuranAnggota,
+    deleteIuranAnggota,
+    addAnggaranKegiatan,
+    updateAnggaranKegiatan,
+    deleteAnggaranKegiatan,
+    addTransaksiKeuangan,
+    updateTransaksiKeuangan,
+    deleteTransaksiKeuangan,
     checkInByTicketCode,
     undoCheckIn,
     updatePengaturan,

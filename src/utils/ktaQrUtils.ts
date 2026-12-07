@@ -172,8 +172,11 @@ export function findKtaProfileByCode(
   }
 
   if (pembina) {
-    const managedOrgs = data.organisasi.filter(
-      (org) => org.pembina.trim().toLowerCase() === pembina.nama.trim().toLowerCase()
+    const targetNameLower = pembina.nama.trim().toLowerCase();
+    const managedOrgs = data.organisasi.filter((org) =>
+      (org.pembina || '')
+        .split(/[;•]/)
+        .some((entry) => entry.trim().toLowerCase() === targetNameLower)
     );
     const primaryOrg = managedOrgs[0] ?? matchOrganisasi(data.organisasi, pembina.unit);
     const resolvedOrg =

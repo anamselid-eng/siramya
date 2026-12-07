@@ -45,13 +45,16 @@ export const Header: React.FC<HeaderProps> = ({
     };
   }, [notifOpen]);
 
+  const isSettingsPage = activeMenu === 'agenda' && activeSubmenu === 'pengaturan';
   const menuObj = MENU_STRUCTURE.find((m) => m.id === activeMenu);
   const subObj = menuObj?.submenus.find((s) => s.id === activeSubmenu);
 
   const pageTitle =
     activeMenu === 'dashboard' && activeSubmenu === 'ringkasan'
       ? 'Beranda'
-      : subObj?.label || 'Beranda';
+      : isSettingsPage
+        ? 'Pengaturan'
+        : subObj?.label || 'Beranda';
 
   const needInspection = data.inventaris.filter((i) => i.kondisi !== 'Baik');
   const pendingCheckins = data.pesertaAgenda.filter((p) => !p.checkin);
@@ -73,7 +76,7 @@ export const Header: React.FC<HeaderProps> = ({
           <h1 className="text-sm sm:text-base font-semibold text-white truncate">{pageTitle}</h1>
           {!(activeMenu === 'dashboard' && activeSubmenu === 'ringkasan') && (
             <span className="hidden md:inline text-xs text-[#A88490] truncate">
-              · {menuObj?.label}
+              · {isSettingsPage ? 'Sistem' : menuObj?.label}
             </span>
           )}
         </div>

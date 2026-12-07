@@ -9,6 +9,7 @@ export type MenuId =
   | 'inventaris'
   | 'agenda'
   | 'administrasi'
+  | 'keuangan'
   | 'karier';
 
 export type SubmenuId =
@@ -30,13 +31,17 @@ export type SubmenuId =
   | 'kelola-inventaris'
   | 'kelola-kategori'
   | 'tinjau-aset'
+  | 'perbaikan-inventaris'
   | 'daftar-acara'
   | 'peserta-kegiatan'
   | 'cek-in-qr'
   | 'pengaturan'
   | 'surat-menyurat'
   | 'e-proposal-lpj'
-  | 'notulensi-rapat';
+  | 'notulensi-rapat'
+  | 'iuran-anggota'
+  | 'anggaran-kegiatan'
+  | 'kas-organisasi';
 
 export interface SubmenuItem {
   id: SubmenuId;
@@ -109,6 +114,8 @@ export interface Organisasi {
   nama: string;
   jenis:
     | 'Ambacana'
+    | 'Ambalan'
+    | 'Racana'
     | 'Ambalan (Pa)'
     | 'Ambalan (Pi)'
     | 'Racana (Pa)'
@@ -116,10 +123,14 @@ export interface Organisasi {
     | 'Satuan Karya (Saka)'
     | 'Satuan Komunitas (Sako)'
     | 'Dewan Kerja Ranting'
-    | 'Unit Kegiatan';
+    | 'Unit Kegiatan'
+    | 'Unit Protokol'
+    | 'Unit Media Informasi';
   organisasiInduk?: string;
   provinsi?: string;
   kabupaten?: string;
+  kecamatan?: string;
+  kelurahan?: string;
   email?: string;
   telepon?: string;
   alamat?: string;
@@ -142,7 +153,21 @@ export interface AnggotaPasbara {
   nta?: string;
   gender: GenderCode;
   jabatan?: string;
+  golongan?: 'Siaga' | 'Penggalang' | 'Penegak' | 'Pandega';
+  tingkatan?: 'Calon' | 'Bantara' | 'Laksana' | 'Garuda' | '-';
+  organisasi?: string;
+  pangkalan?: string;
+  ambacana?: string;
+  kotaKelahiran?: string;
+  tanggalLahir?: string;
+  provinsi?: string;
+  kabupaten?: string;
+  kecamatan?: string;
+  kelurahan?: string;
+  alamatLengkap?: string;
   noTelepon?: string;
+  email?: string;
+  rujukanNta?: string;
   status: 'Aktif' | 'Alumni' | 'Nonaktif';
   foto?: string;
 }
@@ -170,8 +195,10 @@ export interface Anggota {
   nama: string;
   gender: GenderCode;
   golongan: 'Siaga' | 'Penggalang' | 'Penegak' | 'Pandega';
-  tingkatan: 'Calon' | 'Bantara' | 'Laksana' | 'Garuda';
+  tingkatan: 'Calon' | 'Bantara' | 'Laksana' | 'Garuda' | '-';
   ambalan: string;
+  pangkalan?: string;
+  ambacana?: string;
   status: 'Aktif' | 'Alumni' | 'Cuti';
   kotaKelahiran?: string;
   tanggalLahir?: string;
@@ -220,6 +247,7 @@ export interface SuratMenyurat {
   lampiranMime?: string;
   lampiranUkuran?: number;
   lampiranDataUrl?: string;
+  lampiranChunkCount?: number;
 }
 
 export type JenisDokumenKegiatan = 'Proposal' | 'LPJ';
@@ -240,6 +268,7 @@ export interface DokumenKegiatan {
   lampiranMime?: string;
   lampiranUkuran?: number;
   lampiranDataUrl?: string;
+  lampiranChunkCount?: number;
 }
 
 export interface PesertaNotulensi {
@@ -285,6 +314,33 @@ export interface RiwayatDiklat {
 
 export type KondisiAset = 'Baik' | 'Perlu Perbaikan' | 'Rusak';
 
+export interface InventarisUnitItem {
+  unitNomor: number;
+  kodeUnit: string;
+  kondisi: KondisiAset;
+  catatan?: string;
+  terakhirInspeksi?: string;
+}
+
+export type StatusPerbaikanAset =
+  | 'Menunggu Perbaikan'
+  | 'Sedang Diperbaiki'
+  | 'Selesai'
+  | 'Tidak Dapat Diperbaiki';
+
+export interface PerbaikanInventarisItem {
+  id: number;
+  kodeUnit?: string;
+  unitNomor?: number;
+  tanggalLapor: string;
+  tanggalSelesai?: string;
+  keluhan: string;
+  tindakan?: string;
+  teknisi?: string;
+  biaya?: number;
+  status: StatusPerbaikanAset;
+}
+
 export interface Inventaris {
   id: number;
   kode: string;
@@ -292,10 +348,16 @@ export interface Inventaris {
   kategori: string;
   organisasi?: string;
   penanggungJawab?: string;
+  merkTipe?: string;
+  bahan?: string;
+  tahunPerolehan?: string;
+  hargaBeli?: number;
   jumlah: number;
   kondisi: KondisiAset;
   lokasi: string;
   terakhirInspeksi: string;
+  unitItems?: InventarisUnitItem[];
+  riwayatPerbaikan?: PerbaikanInventarisItem[];
 }
 
 export interface KategoriInventaris {
@@ -356,6 +418,63 @@ export interface PengaturanAgenda {
   themeMode?: 'dark' | 'light';
 }
 
+export type StatusIuranAnggota = 'Lunas' | 'Menunggu Verifikasi' | 'Belum Lunas';
+export type MetodePembayaranKeuangan = 'Tunai' | 'Transfer Bank' | 'QRIS' | 'Lainnya';
+
+export interface IuranAnggota {
+  id: number;
+  nta: string;
+  namaAnggota: string;
+  organisasi: string;
+  periode: string;
+  nominal: number;
+  tanggalBayar?: string;
+  metodePembayaran: MetodePembayaranKeuangan;
+  status: StatusIuranAnggota;
+  catatan?: string;
+}
+
+export type StatusAnggaranKegiatan = 'Direncanakan' | 'Berjalan' | 'Selesai' | 'Melebihi Pagu';
+
+export interface AnggaranKegiatan {
+  id: number;
+  kodeAnggaran: string;
+  namaKegiatan: string;
+  sumberDana: string;
+  paguAnggaran: number;
+  realisasi: number;
+  tanggal: string;
+  penanggungJawab: string;
+  status: StatusAnggaranKegiatan;
+  rincian?: string;
+}
+
+export type JenisTransaksiKeuangan = 'Pemasukan' | 'Pengeluaran';
+export type KategoriKeuangan =
+  | 'Kas Organisasi'
+  | 'Iuran & Kontribusi'
+  | 'Donasi & Sponsor'
+  | 'Subsidi / Hibah'
+  | 'Operasional Sekretariat'
+  | 'Perlengkapan & Aset'
+  | 'Konsumsi & Transport'
+  | 'Keuangan Lainnya';
+
+export interface TransaksiKeuangan {
+  id: number;
+  kodeTransaksi: string;
+  tanggal: string;
+  jenis: JenisTransaksiKeuangan;
+  kategori: KategoriKeuangan;
+  organisasiTerkait?: string;
+  uraian: string;
+  nominal: number;
+  metode: MetodePembayaranKeuangan;
+  penanggungJawab: string;
+  buktiRef?: string;
+  iuranId?: number;
+}
+
 export interface SipramukaData {
   pengurus: Pengurus[];
   pembina: Pembina[];
@@ -371,6 +490,9 @@ export interface SipramukaData {
   suratMenyurat: SuratMenyurat[];
   dokumenKegiatan: DokumenKegiatan[];
   notulensiRapat: NotulensiRapat[];
+  iuranAnggota: IuranAnggota[];
+  anggaranKegiatan: AnggaranKegiatan[];
+  transaksiKeuangan: TransaksiKeuangan[];
   pengaturanAgenda: PengaturanAgenda;
   lastSyncedAt: string;
 }

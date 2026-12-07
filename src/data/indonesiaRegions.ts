@@ -1,332 +1,362 @@
-export interface ProvinceRegion {
+import { INDONESIA_PROVINCES_514 } from './indonesiaProvinces514';
+
+export interface RegionItem {
+  code: string;
   nama: string;
-  kabupatenKota: string[];
 }
 
-export const INDONESIA_PROVINCES: ProvinceRegion[] = [
-  {
-    nama: 'Aceh',
-    kabupatenKota: ['Kota Banda Aceh', 'Kota Sabang', 'Kota Lhokseumawe', 'Kota Langsa', 'Kab. Aceh Besar', 'Kab. Pidie', 'Kab. Bireuen', 'Kab. Aceh Tengah'],
-  },
-  {
-    nama: 'Sumatera Utara',
-    kabupatenKota: ['Kota Medan', 'Kota Binjai', 'Kota Pematangsiantar', 'Kota Tebing Tinggi', 'Kota Padangsidimpuan', 'Kab. Deli Serdang', 'Kab. Langkat', 'Kab. Karo', 'Kab. Simalungun'],
-  },
-  {
-    nama: 'Sumatera Barat',
-    kabupatenKota: ['Kota Padang', 'Kota Bukittinggi', 'Kota Payakumbuh', 'Kota Pariaman', 'Kota Solok', 'Kab. Agam', 'Kab. Tanah Datar', 'Kab. Lima Puluh Kota'],
-  },
-  {
-    nama: 'Riau',
-    kabupatenKota: ['Kota Pekanbaru', 'Kota Dumai', 'Kab. Kampar', 'Kab. Siak', 'Kab. Bengkalis', 'Kab. Pelalawan', 'Kab. Indragiri Hulu'],
-  },
-  {
-    nama: 'Kepulauan Riau',
-    kabupatenKota: ['Kota Batam', 'Kota Tanjungpinang', 'Kab. Bintan', 'Kab. Karimun', 'Kab. Natuna'],
-  },
-  {
-    nama: 'Jambi',
-    kabupatenKota: ['Kota Jambi', 'Kota Sungai Penuh', 'Kab. Muaro Jambi', 'Kab. Batanghari', 'Kab. Bungo', 'Kab. Kerinci'],
-  },
-  {
-    nama: 'Sumatera Selatan',
-    kabupatenKota: ['Kota Palembang', 'Kota Prabumulih', 'Kota Lubuklinggau', 'Kota Pagar Alam', 'Kab. Banyuasin', 'Kab. Ogan Ilir', 'Kab. Muara Enim'],
-  },
-  {
-    nama: 'Kepulauan Bangka Belitung',
-    kabupatenKota: ['Kota Pangkalpinang', 'Kab. Bangka', 'Kab. Bangka Tengah', 'Kab. Belitung'],
-  },
-  {
-    nama: 'Bengkulu',
-    kabupatenKota: ['Kota Bengkulu', 'Kab. Rejang Lebong', 'Kab. Bengkulu Utara', 'Kab. Kepahiang'],
-  },
-  {
-    nama: 'Lampung',
-    kabupatenKota: ['Kota Bandar Lampung', 'Kota Metro', 'Kab. Lampung Selatan', 'Kab. Lampung Tengah', 'Kab. Lampung Timur', 'Kab. Pringsewu'],
-  },
-  {
-    nama: 'DKI Jakarta',
-    kabupatenKota: ['Kota Jakarta Pusat', 'Kota Jakarta Utara', 'Kota Jakarta Barat', 'Kota Jakarta Selatan', 'Kota Jakarta Timur', 'Kab. Kepulauan Seribu'],
-  },
-  {
-    nama: 'Banten',
-    kabupatenKota: ['Kota Serang', 'Kota Tangerang', 'Kota Tangerang Selatan', 'Kota Cilegon', 'Kab. Tangerang', 'Kab. Serang', 'Kab. Lebak', 'Kab. Pandeglang'],
-  },
-  {
-    nama: 'Jawa Barat',
-    kabupatenKota: ['Kota Bandung', 'Kota Bekasi', 'Kota Bogor', 'Kota Depok', 'Kota Cimahi', 'Kota Tasikmalaya', 'Kota Cirebon', 'Kota Sukabumi', 'Kota Banjar', 'Kab. Garut', 'Kab. Bandung', 'Kab. Bandung Barat', 'Kab. Bogor', 'Kab. Bekasi', 'Kab. Karawang', 'Kab. Cianjur', 'Kab. Sumedang', 'Kab. Tasikmalaya', 'Kab. Cirebon', 'Kab. Purwakarta', 'Kab. Subang', 'Kab. Indramayu', 'Kab. Majalengka', 'Kab. Kuningan', 'Kab. Ciamis', 'Kab. Pangandaran'],
-  },
-  {
-    nama: 'Jawa Tengah',
-    kabupatenKota: ['Kota Semarang', 'Kota Surakarta', 'Kota Magelang', 'Kota Salatiga', 'Kota Pekalongan', 'Kota Tegal', 'Kab. Banyumas', 'Kab. Cilacap', 'Kab. Kebumen', 'Kab. Klaten', 'Kab. Kudus', 'Kab. Pati', 'Kab. Boyolali', 'Kab. Brebes'],
-  },
-  {
-    nama: 'DI Yogyakarta',
-    kabupatenKota: ['Kota Yogyakarta', 'Kab. Sleman', 'Kab. Bantul', 'Kab. Kulon Progo', 'Kab. Gunungkidul'],
-  },
-  {
-    nama: 'Jawa Timur',
-    kabupatenKota: ['Kota Surabaya', 'Kota Malang', 'Kota Kediri', 'Kota Blitar', 'Kota Madiun', 'Kota Mojokerto', 'Kota Pasuruan', 'Kota Probolinggo', 'Kota Batu', 'Kab. Sidoarjo', 'Kab. Gresik', 'Kab. Malang', 'Kab. Jember', 'Kab. Banyuwangi', 'Kab. Lamongan'],
-  },
-  {
-    nama: 'Bali',
-    kabupatenKota: ['Kota Denpasar', 'Kab. Badung', 'Kab. Gianyar', 'Kab. Tabanan', 'Kab. Buleleng', 'Kab. Klungkung', 'Kab. Karangasem'],
-  },
-  {
-    nama: 'Nusa Tenggara Barat',
-    kabupatenKota: ['Kota Mataram', 'Kota Bima', 'Kab. Lombok Barat', 'Kab. Lombok Tengah', 'Kab. Lombok Timur', 'Kab. Sumbawa'],
-  },
-  {
-    nama: 'Nusa Tenggara Timur',
-    kabupatenKota: ['Kota Kupang', 'Kab. Kupang', 'Kab. Ende', 'Kab. Manggarai', 'Kab. Manggarai Barat', 'Kab. Sikka'],
-  },
-  {
-    nama: 'Kalimantan Barat',
-    kabupatenKota: ['Kota Pontianak', 'Kota Singkawang', 'Kab. Kubu Raya', 'Kab. Mempawah', 'Kab. Sambas', 'Kab. Ketapang'],
-  },
-  {
-    nama: 'Kalimantan Tengah',
-    kabupatenKota: ['Kota Palangka Raya', 'Kab. Kotawaringin Timur', 'Kab. Kotawaringin Barat', 'Kab. Kapuas'],
-  },
-  {
-    nama: 'Kalimantan Selatan',
-    kabupatenKota: ['Kota Banjarmasin', 'Kota Banjarbaru', 'Kab. Banjar', 'Kab. Tanah Laut', 'Kab. Barito Kuala'],
-  },
-  {
-    nama: 'Kalimantan Timur',
-    kabupatenKota: ['Kota Samarinda', 'Kota Balikpapan', 'Kota Bontang', 'Kab. Kutai Kartanegara', 'Kab. Penajam Paser Utara', 'Kab. Berau'],
-  },
-  {
-    nama: 'Kalimantan Utara',
-    kabupatenKota: ['Kota Tarakan', 'Kab. Bulungan', 'Kab. Malinau', 'Kab. Nunukan'],
-  },
-  {
-    nama: 'Sulawesi Utara',
-    kabupatenKota: ['Kota Manado', 'Kota Bitung', 'Kota Tomohon', 'Kota Kotamobagu', 'Kab. Minahasa', 'Kab. Minahasa Utara'],
-  },
-  {
-    nama: 'Gorontalo',
-    kabupatenKota: ['Kota Gorontalo', 'Kab. Gorontalo', 'Kab. Bone Bolango', 'Kab. Boalemo'],
-  },
-  {
-    nama: 'Sulawesi Tengah',
-    kabupatenKota: ['Kota Palu', 'Kab. Donggala', 'Kab. Sigi', 'Kab. Poso', 'Kab. Banggai'],
-  },
-  {
-    nama: 'Sulawesi Barat',
-    kabupatenKota: ['Kab. Mamuju', 'Kab. Polewali Mandar', 'Kab. Majene', 'Kab. Mamasa'],
-  },
-  {
-    nama: 'Sulawesi Selatan',
-    kabupatenKota: ['Kota Makassar', 'Kota Parepare', 'Kota Palopo', 'Kab. Gowa', 'Kab. Maros', 'Kab. Bone', 'Kab. Bulukumba'],
-  },
-  {
-    nama: 'Sulawesi Tenggara',
-    kabupatenKota: ['Kota Kendari', 'Kota Baubau', 'Kab. Konawe', 'Kab. Kolaka', 'Kab. Muna'],
-  },
-  {
-    nama: 'Maluku',
-    kabupatenKota: ['Kota Ambon', 'Kota Tual', 'Kab. Maluku Tengah', 'Kab. Buru'],
-  },
-  {
-    nama: 'Maluku Utara',
-    kabupatenKota: ['Kota Ternate', 'Kota Tidore Kepulauan', 'Kab. Halmahera Barat', 'Kab. Halmahera Tengah'],
-  },
-  {
-    nama: 'Papua',
-    kabupatenKota: ['Kota Jayapura', 'Kab. Jayapura', 'Kab. Biak Numfor', 'Kab. Kepulauan Yapen'],
-  },
-  {
-    nama: 'Papua Barat',
-    kabupatenKota: ['Kab. Manokwari', 'Kab. Fakfak', 'Kab. Kaimana', 'Kab. Teluk Bintuni'],
-  },
-  {
-    nama: 'Papua Selatan',
-    kabupatenKota: ['Kab. Merauke', 'Kab. Boven Digoel', 'Kab. Mappi', 'Kab. Asmat'],
-  },
-  {
-    nama: 'Papua Tengah',
-    kabupatenKota: ['Kab. Nabire', 'Kab. Mimika', 'Kab. Paniai', 'Kab. Dogiyai'],
-  },
-  {
-    nama: 'Papua Pegunungan',
-    kabupatenKota: ['Kab. Jayawijaya', 'Kab. Yahukimo', 'Kab. Tolikara', 'Kab. Lanny Jaya'],
-  },
-  {
-    nama: 'Papua Barat Daya',
-    kabupatenKota: ['Kota Sorong', 'Kab. Sorong', 'Kab. Raja Ampat', 'Kab. Sorong Selatan'],
-  },
-];
+export interface ProvinceRegion {
+  code: string;
+  nama: string;
+  kabupatenKota: string[];
+  regencies: RegionItem[];
+}
+
+export const INDONESIA_PROVINCES: ProvinceRegion[] = INDONESIA_PROVINCES_514.map((prov) => ({
+  code: prov.code,
+  nama: prov.nama,
+  kabupatenKota: prov.regencies.map((r) => r.nama),
+  regencies: prov.regencies,
+}));
 
 export const KECAMATAN_BY_KABUPATEN: Record<string, string[]> = {
-  'Kab. Garut': [
-    'Garut Kota',
-    'Tarogong Kidul',
-    'Tarogong Kaler',
-    'Karangpawitan',
+  'Kabupaten Garut': [
+    'Banjarwangi',
     'Banyuresmi',
-    'Wanaraja',
-    'Samarang',
-    'Pasirwangi',
-    'Leles',
-    'Kadungora',
-    'Limbangan',
-    'Cibatu',
-    'Malangbong',
-    'Cisurupan',
-    'Cikajang',
     'Bayongbong',
+    'Bl. Limbangan',
+    'Bungbulang',
+    'Caringin',
+    'Cibalong',
+    'Cibatu',
+    'Cibiuk',
+    'Cigedug',
+    'Cihurip',
+    'Cikajang',
+    'Cikelet',
     'Cilawu',
+    'Cisewu',
+    'Cisompet',
+    'Cisurupan',
+    'Garut Kota',
+    'Kadungora',
+    'Karangpawitan',
+    'Karangtengah',
+    'Kersamanah',
+    'Leles',
+    'Leuwigoong',
+    'Malangbong',
+    'Mekarmukti',
+    'Pakenjeng',
     'Pameungpeuk',
+    'Pamulihan',
+    'Pangatikan',
+    'Pasirwangi',
+    'Peundeuy',
+    'Samarang',
+    'Selaawi',
+    'Singajaya',
+    'Sucinaraja',
+    'Sukaresmi',
+    'Sukawening',
+    'Talegong',
+    'Tarogong Kaler',
+    'Tarogong Kidul',
+    'Wanaraja',
   ],
   'Kota Bandung': [
-    'Coblong',
-    'Cicendo',
-    'Bandung Wetan',
-    'Sumur Bandung',
-    'Buahbatu',
+    'Andir',
     'Antapani',
     'Arcamanik',
+    'Astanaanyar',
+    'Babakan Ciparay',
+    'Bandung Kidul',
+    'Bandung Kulon',
+    'Bandung Wetan',
+    'Batununggal',
+    'Bojongloa Kaler',
+    'Bojongloa Kidul',
+    'Buahbatu',
     'Cibeunying Kaler',
-    'Sukasari',
-    'Andir',
-    'Regol',
+    'Cibeunying Kidul',
+    'Cibiru',
+    'Cicendo',
+    'Cidadap',
+    'Cinambo',
+    'Coblong',
+    'Gedebage',
+    'Kiaracondong',
     'Lengkong',
+    'Mandalajati',
+    'Panyileukan',
+    'Rancasari',
+    'Regol',
+    'Sukajadi',
+    'Sukasari',
+    'Sumur Bandung',
+    'Ujungberung',
   ],
-  'Kab. Bandung': [
-    'Soreang',
-    'Baleendah',
-    'Dayeuhkolot',
-    'Bojongsoang',
-    'Cileunyi',
-    'Rancaekek',
-    'Majalaya',
-    'Banjaran',
-    'Ciparay',
-    'Margahayu',
-  ],
-  'Kab. Bandung Barat': [
-    'Ngamprah',
-    'Padalarang',
-    'Lembang',
-    'Cisarua',
-    'Parongpong',
-    'Batujajar',
-    'Cililin',
-  ],
-  'Kota Cimahi': ['Cimahi Utara', 'Cimahi Tengah', 'Cimahi Selatan'],
-  'Kota Tasikmalaya': [
-    'Cihideung',
-    'Tawang',
-    'Cipedes',
-    'Indihiang',
-    'Kawalu',
-    'Mangkubumi',
-    'Tamansari',
-  ],
-  'Kab. Tasikmalaya': [
-    'Singaparna',
-    'Manonjaya',
-    'Rajapolah',
-    'Ciawi',
-    'Sukaraja',
-    'Karangnunggal',
-  ],
-  'Kota Bogor': [
-    'Bogor Tengah',
-    'Bogor Utara',
-    'Bogor Selatan',
-    'Bogor Timur',
-    'Bogor Barat',
-    'Tanah Sareal',
-  ],
-  'Kab. Bogor': ['Cibinong', 'Citeureup', 'Gunung Putri', 'Cileungsi', 'Bojonggede', 'Dramaga', 'Ciawi'],
-  'Kota Bekasi': [
-    'Bekasi Barat',
-    'Bekasi Timur',
-    'Bekasi Selatan',
-    'Bekasi Utara',
-    'Rawalumbu',
-    'Jatiasih',
-    'Pondok Gede',
-  ],
-  'Kota Depok': ['Beji', 'Pancoran Mas', 'Sukmajaya', 'Cimanggis', 'Sawangan', 'Cinere', 'Limo'],
-  'Kota Jakarta Pusat': ['Gambir', 'Tanah Abang', 'Menteng', 'Senen', 'Cempaka Putih', 'Kemayoran'],
-  'Kota Jakarta Selatan': ['Kebayoran Baru', 'Kebayoran Lama', 'Cilandak', 'Pasar Minggu', 'Tebet', 'Setiabudi'],
-  'Kota Jakarta Timur': ['Matraman', 'Jatinegara', 'Cakung', 'Duren Sawit', 'Kramat Jati', 'Ciracas'],
-  'Kota Jakarta Barat': ['Cengkareng', 'Grogol Petamburan', 'Kalideres', 'Kebon Jeruk', 'Palmerah'],
-  'Kota Jakarta Utara': ['Kelapa Gading', 'Koja', 'Penjaringan', 'Tanjung Priok', 'Cilincing'],
-  'Kota Tangerang': ['Tangerang', 'Karawaci', 'Cipondoh', 'Ciledug', 'Batuceper', 'Pinang'],
-  'Kota Tangerang Selatan': ['Serpong', 'Serpong Utara', 'Pondok Aren', 'Ciputat', 'Pamulang'],
-  'Kota Semarang': ['Semarang Tengah', 'Semarang Selatan', 'Banyumanik', 'Tembalang', 'Pedurungan'],
-  'Kota Surakarta': ['Banjarsari', 'Jebres', 'Laweyan', 'Pasar Kliwon', 'Serengan'],
-  'Kota Yogyakarta': ['Gondokusuman', 'Jetis', 'Umbulharjo', 'Kotagede', 'Danurejan', 'Wirobrajan'],
-  'Kab. Sleman': ['Depok', 'Mlati', 'Gamping', 'Ngaglik', 'Kalasan', 'Sleman'],
-  'Kota Surabaya': ['Genteng', 'Tegalsari', 'Gubeng', 'Wonokromo', 'Rungkut', 'Sukolilo', 'Tandes'],
-  'Kota Malang': ['Klojen', 'Blimbing', 'Lowokwaru', 'Sukun', 'Kedungkandang'],
-  'Kota Denpasar': ['Denpasar Selatan', 'Denpasar Timur', 'Denpasar Barat', 'Denpasar Utara'],
-  'Kota Medan': ['Medan Baru', 'Medan Barat', 'Medan Timur', 'Medan Kota', 'Medan Selayang', 'Medan Johor'],
-  'Kota Palembang': ['Ilir Barat I', 'Ilir Timur I', 'Seberang Ulu I', 'Sukarami', 'Jakabaring'],
-  'Kota Makassar': ['Panakkukang', 'Rappocini', 'Tamalanrea', 'Biringkanaya', 'Ujung Pandang'],
 };
 
 export const DESA_BY_KECAMATAN: Record<string, string[]> = {
-  'Garut Kota': ['Kota Kulon', 'Kota Wetan', 'Regol', 'Pakuwon', 'Muara Sanding', 'Sukamentri', 'Ciwalen', 'Margawati', 'Cimuncang', 'Sukanegla'],
-  'Tarogong Kidul': ['Sukagalih', 'Sukakarya', 'Sukajaya', 'Jayawaras', 'Haurpanggung', 'Kersamenak', 'Mekargalih', 'Patapan', 'Tarogong', 'Cibunar', 'Jayaraga', 'Sukabakti'],
-  'Tarogong Kaler': ['Cimanganten', 'Jati', 'Langensari', 'Mekarwangi', 'Pananjung', 'Pasawahan', 'Rancabango', 'Sirnajaya', 'Sukajadi', 'Sukawangi', 'Tanjung Kamuning', 'Panjiwangi'],
-  'Karangpawitan': ['Karangpawitan', 'Lengkongjaya', 'Suci', 'Sucikaler', 'Sindanglaya', 'Lebakjaya', 'Situgede', 'Situsari', 'Godog', 'Cimurah'],
-  'Banyuresmi': ['Bagendit', 'Banyuresmi', 'Binakarya', 'Cimareme', 'Cipicung', 'Dangdeur', 'Karyamukti', 'Sukaraja', 'Sukasenang'],
-  'Samarang': ['Cintaasih', 'Cintakarya', 'Cintarakyat', 'Cintarasa', 'Parakan', 'Samarang', 'Sirnasari', 'Sukakarya', 'Sukarasa'],
-  'Leles': ['Cangkuang', 'Ciburial', 'Cipancar', 'Haruman', 'Jangkurang', 'Leles', 'Mandalasari', 'Margaluyu', 'Salamnunggal'],
-  'Kadungora': ['Cikembulan', 'Gandamekar', 'Harumansari', 'Hegarsari', 'Kadungora', 'Karangmulya', 'Mandalaasih', 'Mekarsari', 'Rancasalak'],
-  'Cilawu': ['Cilawu', 'Dangiang', 'Dawungsari', 'Dayeuhmanggung', 'Desakolot', 'Karyamekar', 'Mekarsari', 'Ngamplang', 'Ngamplangsari', 'Sukamaju'],
-  'Coblong': ['Cipaganti', 'Dago', 'Lebakgede', 'Lebaksiliwangi', 'Sadangserang', 'Sekeloa'],
-  'Cicendo': ['Arjuna', 'Husen Sastranegara', 'Pajajaran', 'Pamoyanan', 'Pasirkaliki', 'Sukaraja'],
-  'Bandung Wetan': ['Cihapit', 'Citarum', 'Tamansari'],
-  'Soreang': ['Cingcin', 'Karamatmulya', 'Pamekaran', 'Panyirapan', 'Parungserab', 'Sadu', 'Sekarwangi', 'Soreang', 'Sukajadi'],
-  'Cileunyi': ['Cibiru Hilir', 'Cibiru Wetan', 'Cileunyi Kulon', 'Cileunyi Wetan', 'Cimekar', 'Cinunuk'],
-  'Lembang': ['Cibodas', 'Cikidang', 'Cikole', 'Gudangkahuripan', 'Jayagiri', 'Kayuambon', 'Lembang', 'Mekarwangi', 'Pagerwangi'],
-  'Cihideung': ['Argasari', 'Cilembang', 'Nagarawangi', 'Tugujaya', 'Tuguraja', 'Yudanagara'],
-  'Singaparna': ['Cikadongdong', 'Cikunir', 'Cintaraja', 'Cipakat', 'Singaparna', 'Singasari', 'Sukaasih', 'Sukaherang'],
-  'Cibinong': ['Cibinong', 'Cirimekar', 'Ciriung', 'Harapan Jaya', 'Karadenan', 'Nanggewer', 'Pabuaran', 'Pakansari', 'Pondok Rajeg', 'Sukahati'],
-  'Menteng': ['Cikini', 'Gondangdia', 'Kebon Sirih', 'Menteng', 'Pegangsaan'],
-  'Kebayoran Baru': ['Gandaria Utara', 'Gunung', 'Kramat Pela', 'Melawai', 'Petogogan', 'Pulo', 'Rawa Barat', 'Selong', 'Senayan'],
-  'Tebet': ['Bukit Duri', 'Kebon Baru', 'Manggarai', 'Manggarai Selatan', 'Menteng Dalam', 'Tebet Barat', 'Tebet Timur'],
-  'Ciracas': ['Cibubur', 'Ciracas', 'Kelapa Dua Wetan', 'Rambutan', 'Susukan'],
-  'Serpong': ['Buaran', 'Ciater', 'Cilenggang', 'Lengkong Gudang', 'Lengkong Wetan', 'Rawa Buntu', 'Serpong'],
-  'Banyumanik': ['Banyumanik', 'Gedawang', 'Jabungan', 'Ngesrep', 'Padangsari', 'Pedalangan', 'Pudakpayung', 'Srondol Kulon', 'Srondol Wetan', 'Sumurboto'],
-  'Depok': ['Caturtunggal', 'Condongcatur', 'Maguwoharjo'],
-  'Gubeng': ['Airlangga', 'Baratajaya', 'Gubeng', 'Kertajaya', 'Mojo', 'Pucang Sewu'],
-  'Klojen': ['Bareng', 'Gadingkasri', 'Kasin', 'Kauman', 'Kiduldalem', 'Klojen', 'Oro-Oro Dowo', 'Penanggungan', 'Rampal Celaket', 'Samaan'],
-  'Denpasar Selatan': ['Panjer', 'Pedungan', 'Pemogan', 'Renon', 'Sanur', 'Serangan', 'Sesetan', 'Sidakarya'],
-  'Panakkukang': ['Karampuang', 'Masale', 'Panaikang', 'Pandang', 'Paropo', 'Sinrijala', 'Tamamaung', 'Tello Baru'],
+  'Garut Kota': [
+    'Cimuncang',
+    'Ciwalen',
+    'Kota Kulon',
+    'Kota Wetan',
+    'Margawati',
+    'Muara Sanding',
+    'Pakuwon',
+    'Regol',
+    'Sukamantri',
+    'Sukamentri',
+    'Sukanegla',
+  ],
+  'Tarogong Kidul': [
+    'Cibunar',
+    'Haurpanggung',
+    'Jayaraga',
+    'Jayawaras',
+    'Kersamenak',
+    'Mekargalih',
+    'Pataruman',
+    'Sukabakti',
+    'Sukagalih',
+    'Sukajaya',
+    'Sukakarya',
+    'Tarogong',
+  ],
+  'Tarogong Kaler': [
+    'Cimanganten',
+    'Jati',
+    'Langensari',
+    'Mekarwangi',
+    'Pananjung',
+    'Panjiwangi',
+    'Pasawahan',
+    'Rancabango',
+    'Sirnajaya',
+    'Sukajadi',
+    'Sukawangi',
+    'Tanjung Kamuning',
+  ],
+  Karangpawitan: [
+    'Cimurah',
+    'Godog',
+    'Jatisari',
+    'Karangmulya',
+    'Karangpawitan',
+    'Karangsari',
+    'Lebakagung',
+    'Lebakjaya',
+    'Lengkongjaya',
+    'Mekarsari',
+    'Sindanggalih',
+    'Sindanglaya',
+    'Sindangpalay',
+    'Situgede',
+    'Situjaya',
+    'Situsaeur',
+    'Situsari',
+    'Suci',
+    'Sucikaler',
+    'Tanjungsari',
+  ],
 };
 
+function cleanSpaces(value: string): string {
+  return value.toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
+export function normalizeProvinceKey(value: string): string {
+  const s = cleanSpaces(value);
+  if (s === 'dki jakarta' || s === 'jakarta') return 'daerah khusus ibukota jakarta';
+  if (s === 'di yogyakarta' || s === 'yogyakarta' || s === 'jogjakarta') {
+    return 'daerah istimewa yogyakarta';
+  }
+  if (s === 'nad' || s === 'nanggroe aceh darussalam') return 'aceh';
+  if (s === 'bangka belitung') return 'kepulauan bangka belitung';
+  return s;
+}
+
+export function normalizeRegencyKey(value: string): string {
+  let s = cleanSpaces(value);
+  s = s.replace(/^kab\.\s+/i, 'kabupaten ');
+  s = s.replace(/^kota administrasi\s+/i, 'kota ');
+  s = s.replace(/^kabupaten administrasi\s+/i, 'kabupaten ');
+  return s;
+}
+
+export function normalizeDistrictKey(value: string): string {
+  return cleanSpaces(value).replace(/^(kec\.|kecamatan)\s+/i, '');
+}
+
+export function normalizeVillageKey(value: string): string {
+  return cleanSpaces(value).replace(/^(kel\.|kelurahan|desa)\s+/i, '');
+}
+
+export function findMatchingProvinceEntry(provinsi: string): ProvinceRegion | undefined {
+  const target = normalizeProvinceKey(provinsi);
+  if (!target) return undefined;
+  return INDONESIA_PROVINCES.find((p) => normalizeProvinceKey(p.nama) === target);
+}
+
+export function findMatchingRegencyEntry(
+  provinsi: string,
+  kabupaten: string
+): RegionItem | undefined {
+  const target = normalizeRegencyKey(kabupaten);
+  if (!target) return undefined;
+  const prov = findMatchingProvinceEntry(provinsi);
+  const pool = prov ? prov.regencies : INDONESIA_PROVINCES.flatMap((p) => p.regencies);
+  return pool.find((r) => normalizeRegencyKey(r.nama) === target);
+}
+
+export function findMatchingRegionItem(
+  items: RegionItem[],
+  value: string,
+  normalizer: (val: string) => string
+): RegionItem | undefined {
+  const target = normalizer(value);
+  if (!target) return undefined;
+  return items.find((item) => normalizer(item.nama) === target);
+}
+
+const districtsCache = new Map<string, RegionItem[]>();
+const villagesCache = new Map<string, RegionItem[]>();
+
+export async function fetchDistrictsByRegency(params: {
+  regencyCode?: string;
+  regencyName?: string;
+  provinceCode?: string;
+  provinceName?: string;
+}): Promise<RegionItem[]> {
+  const regencyCode = (params.regencyCode || '').trim();
+  const regencyName = (params.regencyName || '').trim();
+  const provinceCode = (params.provinceCode || '').trim();
+  const provinceName = (params.provinceName || '').trim();
+
+  if (!regencyCode && !regencyName) return [];
+
+  const cacheKey = regencyCode
+    ? `code:${regencyCode}`
+    : `name:${normalizeProvinceKey(provinceName)}|${normalizeRegencyKey(regencyName)}`;
+  const cached = districtsCache.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const qs = new URLSearchParams();
+    if (regencyCode) qs.set('regencyCode', regencyCode);
+    if (regencyName) qs.set('regencyName', regencyName);
+    if (provinceCode) qs.set('provinceCode', provinceCode);
+    if (provinceName) qs.set('provinceName', provinceName);
+
+    const res = await fetch(`/api/regions/districts?${qs.toString()}`);
+    if (res.ok) {
+      const data = (await res.json()) as {
+        regencyCode?: string;
+        districts?: { code: string; name: string }[];
+      };
+      if (Array.isArray(data.districts)) {
+        const mapped = data.districts.map((d) => ({ code: d.code, nama: d.name }));
+        districtsCache.set(cacheKey, mapped);
+        if (data.regencyCode) {
+          districtsCache.set(`code:${data.regencyCode}`, mapped);
+        }
+        return mapped;
+      }
+    }
+  } catch {
+    // Fallback to offline static subset if network is unavailable
+  }
+
+  const normalizedReg = normalizeRegencyKey(regencyName);
+  const fallbackEntry = Object.entries(KECAMATAN_BY_KABUPATEN).find(
+    ([key]) => normalizeRegencyKey(key) === normalizedReg
+  );
+  if (fallbackEntry) {
+    return fallbackEntry[1].map((nama, idx) => ({ code: `offline-d-${idx}`, nama }));
+  }
+
+  return [];
+}
+
+export async function fetchVillagesByDistrict(params: {
+  districtCode?: string;
+  districtName?: string;
+  regencyCode?: string;
+  regencyName?: string;
+  provinceCode?: string;
+  provinceName?: string;
+}): Promise<RegionItem[]> {
+  const districtCode = (params.districtCode || '').trim();
+  const districtName = (params.districtName || '').trim();
+  const regencyCode = (params.regencyCode || '').trim();
+  const regencyName = (params.regencyName || '').trim();
+  const provinceCode = (params.provinceCode || '').trim();
+  const provinceName = (params.provinceName || '').trim();
+
+  if (!districtCode && !districtName) return [];
+
+  const cacheKey = districtCode
+    ? `code:${districtCode}`
+    : `name:${normalizeRegencyKey(regencyName)}|${normalizeDistrictKey(districtName)}`;
+  const cached = villagesCache.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const qs = new URLSearchParams();
+    if (districtCode) qs.set('districtCode', districtCode);
+    if (districtName) qs.set('districtName', districtName);
+    if (regencyCode) qs.set('regencyCode', regencyCode);
+    if (regencyName) qs.set('regencyName', regencyName);
+    if (provinceCode) qs.set('provinceCode', provinceCode);
+    if (provinceName) qs.set('provinceName', provinceName);
+
+    const res = await fetch(`/api/regions/villages?${qs.toString()}`);
+    if (res.ok) {
+      const data = (await res.json()) as {
+        districtCode?: string;
+        villages?: { code: string; name: string }[];
+      };
+      if (Array.isArray(data.villages)) {
+        const mapped = data.villages.map((v) => ({ code: v.code, nama: v.name }));
+        villagesCache.set(cacheKey, mapped);
+        if (data.districtCode) {
+          villagesCache.set(`code:${data.districtCode}`, mapped);
+        }
+        return mapped;
+      }
+    }
+  } catch {
+    // Fallback to offline static subset if network is unavailable
+  }
+
+  const normalizedDist = normalizeDistrictKey(districtName);
+  const fallbackEntry = Object.entries(DESA_BY_KECAMATAN).find(
+    ([key]) => normalizeDistrictKey(key) === normalizedDist
+  );
+  if (fallbackEntry) {
+    return fallbackEntry[1].map((nama, idx) => ({ code: `offline-v-${idx}`, nama }));
+  }
+
+  return [];
+}
+
 export function getKecamatanByKabupaten(kabupaten: string): string[] {
-  const key = kabupaten.trim();
+  const key = normalizeRegencyKey(kabupaten);
   if (!key) return [];
-  if (KECAMATAN_BY_KABUPATEN[key]) return KECAMATAN_BY_KABUPATEN[key];
-  const cleanName = key.replace(/^(Kab\.|Kota)\s+/i, '').trim();
-  return [
-    `${cleanName} Kota`,
-    `${cleanName} Barat`,
-    `${cleanName} Timur`,
-    `${cleanName} Utara`,
-    `${cleanName} Selatan`,
-  ];
+  const entry = Object.entries(KECAMATAN_BY_KABUPATEN).find(
+    ([k]) => normalizeRegencyKey(k) === key
+  );
+  return entry ? entry[1] : [];
 }
 
 export function getDesaByKecamatan(kecamatan: string): string[] {
-  const key = kecamatan.trim();
+  const key = normalizeDistrictKey(kecamatan);
   if (!key) return [];
-  if (DESA_BY_KECAMATAN[key]) return DESA_BY_KECAMATAN[key];
-  return [
-    `${key} I`,
-    `${key} II`,
-    `Sukamaju`,
-    `Mekarjaya`,
-    `Sukasari`,
-    `Sukagalih`,
-    `Harapan Jaya`,
-  ];
+  const entry = Object.entries(DESA_BY_KECAMATAN).find(
+    ([k]) => normalizeDistrictKey(k) === key
+  );
+  return entry ? entry[1] : [];
 }

@@ -7,6 +7,7 @@ import {
   limit,
   query,
   setDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -15,9 +16,13 @@ import {
   db,
   FIRESTORE_COLLECTIONS,
 } from '../lib/firebase';
-import { PengaturanAgenda, SipramukaData } from '../types/sipramuka';
+import { DokumenKegiatan, PengaturanAgenda, SipramukaData, SuratMenyurat } from '../types/sipramuka';
 
 const MAX_FIRESTORE_STRING_BYTES = 850_000;
+const SURAT_CHUNKS_COLLECTION = 'suratLampiranChunks';
+const DOKUMEN_CHUNKS_COLLECTION = 'dokumenLampiranChunks';
+const PDF_CHUNK_CHAR_LIMIT = 650_000;
+const CHUNKS_PER_BATCH = 5; // Maks ~3.25 MB per writeBatch agar aman di bawah limit 10 MiB Firestore
 
 /**
  * Strip undefined values recursively so Firestore setDoc/updateDoc never throws
@@ -300,4 +305,153 @@ export async function fetchAllFromFirestoreOnce(
     pengaturanAgenda,
     lastSyncedAt: new Date().toISOString(),
   };
+}
+
+async function deleteAttachmentChunksFromFirestore(
+  chunksCollection: string,
+  parentField: string,
+  parentId: number
+): Promise<void> {
+  const chunkSnap = await getDocs(
+    query(collection(db, chunksCollection), where(parentField, '==', parentId))
+  );
+  if (chunkSnap.empty) return;
+  const docs = chunkSnap.docs;
+  const DELETE_BATCH_LIMIT = 400;
+  for (let i = 0; i < docs.length; i += DELETE_BATCH_LIMIT) {
+    const batch = writeBatch(db);
+    docs.slice(i, i + DELETE_BATCH_LIMIT).forEach((d) => {
+      batch.delete(d.ref);
+    });
+    await batch.commit();
+  }
+}
+
+async function saveItemWithPdfChunksToFirestore<
+  T extends { id: number; lampiranDataUrl?: string; lampiranChunkCount?: number },
+>(
+  colKey: DataCollectionKey,
+  chunksCollection: string,
+  parentField: string,
+  item: T
+): Promise<void> {
+  const dataUrl = item.lampiranDataUrl;
+  await deleteAttachmentChunksFromFirestore(chunksCollection, parentField, item.id);
+
+  if (dataUrl && dataUrl.length > PDF_CHUNK_CHAR_LIMIT) {
+    const chunks: string[] = [];
+    for (let i = 0; i < dataUrl.length; i += PDF_CHUNK_CHAR_LIMIT) {
+      chunks.push(dataUrl.slice(i, i + PDF_CHUNK_CHAR_LIMIT));
+    }
+
+    for (let start = 0; start < chunks.length; start += CHUNKS_PER_BATCH) {
+      const batch = writeBatch(db);
+      const slice = chunks.slice(start, start + CHUNKS_PER_BATCH);
+      slice.forEach((chunk, offset) => {
+        const index = start + offset;
+        const chunkRef = doc(db, chunksCollection, `${item.id}_${index}`);
+        batch.set(chunkRef, {
+          [parentField]: item.id,
+          index,
+          chunk,
+        });
+      });
+      await batch.commit();
+    }
+
+    const docData: Record<string, unknown> = {
+      ...item,
+      lampiranChunkCount: chunks.length,
+    };
+    delete docData.lampiranDataUrl;
+
+    await setDoc(
+      doc(db, FIRESTORE_COLLECTIONS[colKey], String(item.id)),
+      sanitizeFirestoreValue(docData)
+    );
+    return;
+  }
+
+  const docData: Record<string, unknown> = { ...item };
+  delete docData.lampiranChunkCount;
+  await setDoc(
+    doc(db, FIRESTORE_COLLECTIONS[colKey], String(item.id)),
+    sanitizeFirestoreValue(docData)
+  );
+}
+
+async function loadAttachmentChunksFromFirestore(
+  chunksCollection: string,
+  parentField: string,
+  parentId: number,
+  chunkCount?: number
+): Promise<string | null> {
+  if (chunkCount && chunkCount > 0) {
+    const refs = Array.from({ length: chunkCount }, (_, idx) =>
+      doc(db, chunksCollection, `${parentId}_${idx}`)
+    );
+    const snaps = await Promise.all(refs.map((r) => getDoc(r)));
+    const parts: string[] = [];
+    for (const snap of snaps) {
+      if (!snap.exists()) return null;
+      const chunk = snap.data()?.chunk;
+      if (typeof chunk !== 'string') return null;
+      parts.push(chunk);
+    }
+    return parts.join('');
+  }
+
+  const snap = await getDocs(
+    query(collection(db, chunksCollection), where(parentField, '==', parentId))
+  );
+  if (snap.empty) return null;
+  const rows = snap.docs
+    .map((d) => d.data() as { index?: number; chunk?: string })
+    .sort((a, b) => Number(a.index ?? 0) - Number(b.index ?? 0));
+  return rows.map((r) => r.chunk || '').join('') || null;
+}
+
+export async function deleteSuratChunksFromFirestore(suratId: number): Promise<void> {
+  await deleteAttachmentChunksFromFirestore(SURAT_CHUNKS_COLLECTION, 'suratId', suratId);
+}
+
+export async function saveSuratWithChunksToFirestore(item: SuratMenyurat): Promise<void> {
+  await saveItemWithPdfChunksToFirestore('suratMenyurat', SURAT_CHUNKS_COLLECTION, 'suratId', item);
+}
+
+export async function loadSuratLampiranChunksFromFirestore(
+  suratId: number,
+  chunkCount?: number
+): Promise<string | null> {
+  return loadAttachmentChunksFromFirestore(
+    SURAT_CHUNKS_COLLECTION,
+    'suratId',
+    suratId,
+    chunkCount
+  );
+}
+
+export async function deleteDokumenChunksFromFirestore(dokumenId: number): Promise<void> {
+  await deleteAttachmentChunksFromFirestore(DOKUMEN_CHUNKS_COLLECTION, 'dokumenId', dokumenId);
+}
+
+export async function saveDokumenWithChunksToFirestore(item: DokumenKegiatan): Promise<void> {
+  await saveItemWithPdfChunksToFirestore(
+    'dokumenKegiatan',
+    DOKUMEN_CHUNKS_COLLECTION,
+    'dokumenId',
+    item
+  );
+}
+
+export async function loadDokumenLampiranChunksFromFirestore(
+  dokumenId: number,
+  chunkCount?: number
+): Promise<string | null> {
+  return loadAttachmentChunksFromFirestore(
+    DOKUMEN_CHUNKS_COLLECTION,
+    'dokumenId',
+    dokumenId,
+    chunkCount
+  );
 }

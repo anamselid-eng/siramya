@@ -21,7 +21,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
-import { INDONESIA_PROVINCES } from '../../data/indonesiaRegions';
+import { IndonesiaAddressFields } from '../IndonesiaAddressFields';
 import {
   GenderCode,
   KtaFotoAdjust,
@@ -122,6 +122,23 @@ function normalizePersonName(name: string): string {
     .trim();
 }
 
+function splitPembinaEntries(raw?: string): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/[;•]/)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0 && item !== '-');
+}
+
+function orgMatchesPembina(orgPembina: string | undefined, pembinaNama: string): boolean {
+  const normPb = normalizePersonName(pembinaNama);
+  if (!normPb) return false;
+  return splitPembinaEntries(orgPembina).some((entry) => {
+    const normOrg = normalizePersonName(entry);
+    return Boolean(normOrg) && (normOrg === normPb || normOrg.includes(normPb) || normPb.includes(normOrg));
+  });
+}
+
 interface PengurusFormProps {
   editing: Pengurus | Pembina | null;
   initialValues?: Partial<Pengurus | Pembina> | null;
@@ -154,12 +171,6 @@ const PengurusForm: React.FC<PengurusFormProps> = ({
 
   const [provinsi, setProvinsi] = useState(seed?.provinsi ?? '');
   const [kabupaten, setKabupaten] = useState(seed?.kabupaten ?? '');
-  const [manualKabupaten, setManualKabupaten] = useState(() => {
-    if (!seed?.provinsi || !seed?.kabupaten) return false;
-    const found = INDONESIA_PROVINCES.find((p) => p.nama === seed.provinsi);
-    return found ? !found.kabupatenKota.includes(seed.kabupaten) : true;
-  });
-
   const [kecamatan, setKecamatan] = useState(seed?.kecamatan ?? '');
   const [kelurahan, setKelurahan] = useState(seed?.kelurahan ?? '');
 
@@ -171,11 +182,6 @@ const PengurusForm: React.FC<PengurusFormProps> = ({
   const [isDragging, setIsDragging] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const kabupatenOptions = useMemo(() => {
-    const found = INDONESIA_PROVINCES.find((p) => p.nama === provinsi);
-    return found?.kabupatenKota ?? [];
-  }, [provinsi]);
 
   const processPhotoFile = (file: File | undefined) => {
     if (!file) return;
@@ -397,99 +403,20 @@ const PengurusForm: React.FC<PengurusFormProps> = ({
         </div>
 
         <div className="p-5 space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-[#E5CDD5] mb-1.5">Provinsi</label>
-            <select
-              value={provinsi}
-              onChange={(e) => {
-                setProvinsi(e.target.value);
-                setKabupaten('');
-                setManualKabupaten(false);
-              }}
-              className={inputClass}
-            >
-              <option value="">Pilih Provinsi</option>
-              {INDONESIA_PROVINCES.map((prov) => (
-                <option key={prov.nama} value={prov.nama}>
-                  {prov.nama}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <label className="block text-xs font-medium text-[#E5CDD5]">Kabupaten / Kota</label>
-              {provinsi && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setManualKabupaten((prev) => !prev);
-                    setKabupaten('');
-                  }}
-                  className="text-[11px] text-rose-300 hover:text-rose-200 transition-colors"
-                >
-                  {manualKabupaten ? 'Pilih dari daftar' : 'Ketik manual'}
-                </button>
-              )}
-            </div>
-
-            {manualKabupaten ? (
-              <input
-                type="text"
-                value={kabupaten}
-                onChange={(e) => setKabupaten(e.target.value)}
-                placeholder="Masukkan nama Kabupaten / Kota"
-                className={inputClass}
-              />
-            ) : (
-              <select
-                value={kabupaten}
-                disabled={!provinsi}
-                onChange={(e) => {
-                  setKabupaten(e.target.value);
-                }}
-                className={inputClass}
-              >
-                <option value="">
-                  {provinsi ? 'Pilih Kabupaten / Kota' : 'Pilih Provinsi terlebih dahulu'}
-                </option>
-                {kabupatenOptions.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-[#E5CDD5] mb-1.5">
-                Kecamatan
-              </label>
-              <input
-                type="text"
-                value={kecamatan}
-                onChange={(e) => setKecamatan(e.target.value)}
-                placeholder="Masukkan nama Kecamatan"
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#E5CDD5] mb-1.5">
-                Desa / Kelurahan
-              </label>
-              <input
-                type="text"
-                value={kelurahan}
-                onChange={(e) => setKelurahan(e.target.value)}
-                placeholder="Masukkan nama Desa / Kelurahan"
-                className={inputClass}
-              />
-            </div>
-          </div>
+          <IndonesiaAddressFields
+            provinsi={provinsi}
+            kabupaten={kabupaten}
+            kecamatan={kecamatan}
+            kelurahan={kelurahan}
+            onChange={(next) => {
+              setProvinsi(next.provinsi);
+              setKabupaten(next.kabupaten);
+              setKecamatan(next.kecamatan);
+              setKelurahan(next.kelurahan);
+            }}
+            inputClass={inputClass}
+            layout="stacked"
+          />
 
           <div>
             <label className="block text-xs font-medium text-[#E5CDD5] mb-1.5">
@@ -738,12 +665,8 @@ export const KepengurusanView: React.FC<KepengurusanViewProps> = ({
     const q = search.trim().toLowerCase();
     return data.pembina.filter((pb) => {
       const matchGender = genderFilter === 'Semua' || pb.gender === genderFilter;
-      const normPb = normalizePersonName(pb.nama);
       const managedOrgNames = data.organisasi
-        .filter((o) => {
-          const normOrg = normalizePersonName(o.pembina || '');
-          return normOrg && (normOrg === normPb || normOrg.includes(normPb) || normPb.includes(normOrg));
-        })
+        .filter((o) => orgMatchesPembina(o.pembina, pb.nama))
         .map((o) => o.nama.toLowerCase());
       const matchQuery =
         !q ||
@@ -759,16 +682,18 @@ export const KepengurusanView: React.FC<KepengurusanViewProps> = ({
     const existingNames = data.pembina.map((pb) => normalizePersonName(pb.nama));
     const q = search.trim().toLowerCase();
     return data.organisasi.filter((org) => {
-      const pembinaName = (org.pembina || '').trim();
-      if (!pembinaName || pembinaName === '-') return false;
-      const normalized = normalizePersonName(pembinaName);
-      const alreadyInPembina = existingNames.some(
-        (n) => n === normalized || n.includes(normalized) || normalized.includes(n)
-      );
-      if (alreadyInPembina) return false;
+      const entries = splitPembinaEntries(org.pembina);
+      if (entries.length === 0) return false;
+      const hasUnlinked = entries.some((entry) => {
+        const normalized = normalizePersonName(entry);
+        return !existingNames.some(
+          (n) => Boolean(n && normalized) && (n === normalized || n.includes(normalized) || normalized.includes(n))
+        );
+      });
+      if (!hasUnlinked) return false;
       if (!q) return true;
       return (
-        pembinaName.toLowerCase().includes(q) ||
+        (org.pembina || '').toLowerCase().includes(q) ||
         org.nama.toLowerCase().includes(q) ||
         org.kode.toLowerCase().includes(q) ||
         org.pangkalan.toLowerCase().includes(q)
@@ -917,16 +842,9 @@ export const KepengurusanView: React.FC<KepengurusanViewProps> = ({
                   </thead>
                   <tbody className="divide-y divide-[#331520]">
                     {filteredPembina.map((pb) => {
-                      const normPembina = normalizePersonName(pb.nama);
-                      const managedOrgs = data.organisasi.filter((o) => {
-                        const normOrgPembina = normalizePersonName(o.pembina || '');
-                        return (
-                          normOrgPembina &&
-                          (normOrgPembina === normPembina ||
-                            normOrgPembina.includes(normPembina) ||
-                            normPembina.includes(normOrgPembina))
-                        );
-                      });
+                      const managedOrgs = data.organisasi.filter((o) =>
+                        orgMatchesPembina(o.pembina, pb.nama)
+                      );
                       const displayOrg =
                         managedOrgs.length > 0
                           ? managedOrgs.map((o) => o.nama).join(', ')
@@ -1335,16 +1253,9 @@ export const KepengurusanView: React.FC<KepengurusanViewProps> = ({
       >
         {viewingPengurus &&
           (() => {
-            const normName = normalizePersonName(viewingPengurus.nama);
-            const managedOrgs = data.organisasi.filter((o) => {
-              const normOrgPembina = normalizePersonName(o.pembina || '');
-              return (
-                normOrgPembina &&
-                (normOrgPembina === normName ||
-                  normOrgPembina.includes(normName) ||
-                  normName.includes(normOrgPembina))
-              );
-            });
+            const managedOrgs = data.organisasi.filter((o) =>
+              orgMatchesPembina(o.pembina, viewingPengurus.nama)
+            );
 
             const matchedOrg =
               (viewingKind === 'pembina' ? managedOrgs[0] : undefined) ??

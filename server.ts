@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { handleAuthAction } from './api/_lib/authCore.js';
 import { handleEmailAction } from './api/_lib/emailCore.js';
+import { handleRegionsAction } from './api/_lib/regionsCore.js';
 import { handleWhatsAppAction } from './api/_lib/whatsappCore.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -58,6 +59,21 @@ async function startServer() {
         ip: req.ip,
         headers: req.headers,
         body: req.body,
+      },
+      res
+    );
+  });
+
+  app.get('/api/regions/:action', async (req: Request, res: Response) => {
+    const action = req.params.action || '';
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    await handleRegionsAction(
+      action,
+      {
+        method: req.method,
+        ip: req.ip,
+        headers: req.headers,
+        query: req.query as Record<string, string | string[] | undefined>,
       },
       res
     );

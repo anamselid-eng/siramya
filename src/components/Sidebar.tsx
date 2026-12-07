@@ -5,7 +5,6 @@ import {
   Building2,
   CalendarDays,
   ChevronDown,
-  ChevronsUpDown,
   FileText,
   HelpCircle,
   Home,
@@ -13,8 +12,10 @@ import {
   LogOut,
   Medal,
   Search,
+  Settings,
   Tent,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { MENU_STRUCTURE } from '../data/seedData';
@@ -46,6 +47,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   tent: Tent,
   'calendar-days': CalendarDays,
   'file-text': FileText,
+  wallet: Wallet,
 };
 
 function getInitials(name: string): string {
@@ -72,6 +74,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onLogout,
 }) => {
   const isHomeActive = activeMenu === 'dashboard' && activeSubmenu === 'ringkasan';
+  const isSettingsActive = activeMenu === 'agenda' && activeSubmenu === 'pengaturan';
   const accountBadgeLabel = accountType === 'pengelola_data' ? 'Pengelola Data' : 'Admin Utama';
 
   return (
@@ -220,24 +223,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
 
-        {/* Bottom User Profile Bar */}
+        {/* Bottom User Profile Bar & Settings Corner Button */}
         <div className="p-3 border-t border-[#331520] shrink-0 flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => onNavigate('agenda', 'pengaturan')}
-            className="flex-1 min-w-0 flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg hover:bg-[#2C101A] transition-colors text-left"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#800020]/65 to-[#4C0519]/75 border border-rose-400/40 text-rose-100 font-bold text-[11px] flex items-center justify-center shrink-0">
-                {getInitials(adminName)}
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-[#F8EEF1] truncate">{adminName}</div>
-                <div className="text-[10px] text-[#B894A1] truncate">{accountBadgeLabel}</div>
-              </div>
+          <div className="flex-1 min-w-0 flex items-center gap-2.5 px-2 py-1.5 rounded-lg">
+            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#800020]/65 to-[#4C0519]/75 border border-rose-400/40 text-rose-100 font-bold text-[11px] flex items-center justify-center shrink-0">
+              {getInitials(adminName)}
             </div>
-            <ChevronsUpDown className="w-3.5 h-3.5 text-[#9C7683] shrink-0" />
-          </button>
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-[#F8EEF1] truncate">{adminName}</div>
+              <div className="text-[10px] text-[#B894A1] truncate">{accountBadgeLabel}</div>
+            </div>
+          </div>
 
           {onLogout && (
             <button
@@ -250,6 +246,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <LogOut className="w-4 h-4" />
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => onNavigate('agenda', 'pengaturan')}
+            title="Pengaturan"
+            aria-label="Pengaturan"
+            className={`p-2 rounded-lg border transition-colors shrink-0 ${
+              isSettingsActive
+                ? 'bg-gradient-to-r from-[#800020] to-[#4C0519] border-[#B91C4A]/45 text-white'
+                : 'border-[#3D1A26] bg-[#230C15] hover:bg-[#3A1523] text-[#C8A6B1] hover:text-white'
+            }`}
+          >
+            <Settings className="w-4 h-4" />
+          </button>
         </div>
       </aside>
     </>

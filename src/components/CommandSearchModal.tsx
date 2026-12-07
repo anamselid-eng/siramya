@@ -70,14 +70,29 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       });
     });
 
+    if (!q || 'pengaturan sistem tema profil akun pengguna'.includes(q)) {
+      hits.push({
+        id: 'menu-agenda-pengaturan',
+        title: 'Pengaturan',
+        subtitle: 'Menu · Sistem',
+        menuId: 'agenda',
+        submenuId: 'pengaturan',
+      });
+    }
+
     if (q) {
       data.anggota.forEach((a) => {
-        if (a.nama.toLowerCase().includes(q) || a.nta.toLowerCase().includes(q)) {
+        if (
+          a.nama.toLowerCase().includes(q) ||
+          a.nta.toLowerCase().includes(q) ||
+          (a.pangkalan ?? '').toLowerCase().includes(q) ||
+          (a.ambacana ?? '').toLowerCase().includes(q)
+        ) {
           hits.push({
             id: `anggota-${a.id}`,
             title: a.nama,
-            subtitle: `Anggota · ${a.nta} · ${a.ambalan}`,
-            menuId: 'keanggotaan',
+            subtitle: `Anggota · ${a.nta} · ${a.ambalan}${a.pangkalan ? ` · ${a.pangkalan}` : ''}`,
+            menuId: 'organisasi',
             submenuId: 'kelola-anggota',
           });
         }
@@ -88,9 +103,9 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
           hits.push({
             id: `pengurus-${p.id}`,
             title: p.nama,
-            subtitle: `Pengurus · ${p.jabatan}`,
-            menuId: 'kepengurusan',
-            submenuId: 'kelola-pengurus',
+            subtitle: `Pengurus · ${p.jabatan} · ${p.unit}`,
+            menuId: 'organisasi',
+            submenuId: 'ambacana',
           });
         }
       });
@@ -101,7 +116,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             id: `pembina-${pb.id}`,
             title: pb.nama,
             subtitle: `Pembina · ${pb.nta}`,
-            menuId: 'kepengurusan',
+            menuId: 'organisasi',
             submenuId: 'pembina',
           });
         }
@@ -119,7 +134,10 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             title: org.nama,
             subtitle: `Organisasi · ${org.jenis} · ${org.kode}`,
             menuId: 'organisasi',
-            submenuId: org.jenis === 'Ambacana' ? 'ambacana' : 'ambalan-racana',
+            submenuId:
+              org.jenis.startsWith('Ambalan') || org.jenis.startsWith('Racana')
+                ? 'ambalan-racana'
+                : 'ambacana',
           });
         }
       });
@@ -263,6 +281,59 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             subtitle: `Karier (${pk.kategori ?? 'SKU / SKK'}) · ${pk.program}`,
             menuId: 'pengembangan',
             submenuId: 'karier-prestasi',
+          });
+        }
+      });
+
+      data.iuranAnggota.forEach((iu) => {
+        if (
+          iu.namaAnggota.toLowerCase().includes(q) ||
+          iu.nta.toLowerCase().includes(q) ||
+          iu.periode.toLowerCase().includes(q) ||
+          iu.organisasi.toLowerCase().includes(q) ||
+          iu.status.toLowerCase().includes(q)
+        ) {
+          hits.push({
+            id: `iuran-${iu.id}`,
+            title: `${iu.namaAnggota} (${iu.periode})`,
+            subtitle: `Iuran Anggota · Rp ${iu.nominal.toLocaleString('id-ID')} · ${iu.status}`,
+            menuId: 'keuangan',
+            submenuId: 'iuran-anggota',
+          });
+        }
+      });
+
+      data.anggaranKegiatan.forEach((ag) => {
+        if (
+          ag.namaKegiatan.toLowerCase().includes(q) ||
+          ag.kodeAnggaran.toLowerCase().includes(q) ||
+          ag.sumberDana.toLowerCase().includes(q) ||
+          ag.penanggungJawab.toLowerCase().includes(q) ||
+          ag.status.toLowerCase().includes(q)
+        ) {
+          hits.push({
+            id: `anggaran-${ag.id}`,
+            title: ag.namaKegiatan,
+            subtitle: `Anggaran Kegiatan · Pagu Rp ${ag.paguAnggaran.toLocaleString('id-ID')} · ${ag.status}`,
+            menuId: 'keuangan',
+            submenuId: 'anggaran-kegiatan',
+          });
+        }
+      });
+
+      data.transaksiKeuangan.forEach((tx) => {
+        if (
+          tx.uraian.toLowerCase().includes(q) ||
+          tx.kategori.toLowerCase().includes(q) ||
+          (tx.organisasiTerkait ?? '').toLowerCase().includes(q) ||
+          tx.penanggungJawab.toLowerCase().includes(q)
+        ) {
+          hits.push({
+            id: `trx-${tx.id}`,
+            title: tx.uraian,
+            subtitle: `${tx.jenis} · ${tx.kategori} · Rp ${tx.nominal.toLocaleString('id-ID')}`,
+            menuId: 'keuangan',
+            submenuId: 'kas-organisasi',
           });
         }
       });

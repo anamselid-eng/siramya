@@ -19,7 +19,7 @@ import {
   Upload,
   User,
 } from 'lucide-react';
-import { INDONESIA_PROVINCES } from '../../data/indonesiaRegions';
+import { IndonesiaAddressFields } from '../IndonesiaAddressFields';
 import {
   Anggota,
   GenderCode,
@@ -100,6 +100,8 @@ function formatIndonesianDate(value?: string): string {
 
 interface AnggotaFormProps {
   editing: Anggota | null;
+  pangkalanSuggestions: string[];
+  ambacanaSuggestions: string[];
   onCancel: () => void;
   onSubmit: (payload: Omit<Anggota, 'id'>) => void;
   onNotify: (msg: string, type: 'success' | 'error' | 'info') => void;
@@ -107,6 +109,8 @@ interface AnggotaFormProps {
 
 const AnggotaForm: React.FC<AnggotaFormProps> = ({
   editing,
+  pangkalanSuggestions,
+  ambacanaSuggestions,
   onCancel,
   onSubmit,
   onNotify,
@@ -117,17 +121,15 @@ const AnggotaForm: React.FC<AnggotaFormProps> = ({
   const [tanggalLahir, setTanggalLahir] = useState(editing?.tanggalLahir ?? '');
   const [gender, setGender] = useState<GenderCode>(editing?.gender ?? 'Pa');
   const [golongan, setGolongan] = useState<Anggota['golongan']>(editing?.golongan ?? 'Penegak');
-  const [tingkatan, setTingkatan] = useState<Anggota['tingkatan']>(editing?.tingkatan ?? 'Bantara');
+  const [tingkatan, setTingkatan] = useState<Anggota['tingkatan']>(
+    editing?.tingkatan ?? (editing?.golongan === 'Pandega' ? '-' : 'Bantara')
+  );
   const [ambalan, setAmbalan] = useState(editing?.ambalan ?? '');
+  const [pangkalan, setPangkalan] = useState(editing?.pangkalan ?? '');
+  const [ambacana, setAmbacana] = useState(editing?.ambacana ?? '');
 
   const [provinsi, setProvinsi] = useState(editing?.provinsi ?? '');
   const [kabupaten, setKabupaten] = useState(editing?.kabupaten ?? '');
-  const [manualKabupaten, setManualKabupaten] = useState(() => {
-    if (!editing?.provinsi || !editing?.kabupaten) return false;
-    const found = INDONESIA_PROVINCES.find((p) => p.nama === editing.provinsi);
-    return found ? !found.kabupatenKota.includes(editing.kabupaten) : true;
-  });
-
   const [kecamatan, setKecamatan] = useState(editing?.kecamatan ?? '');
   const [kelurahan, setKelurahan] = useState(editing?.kelurahan ?? '');
 
@@ -140,11 +142,6 @@ const AnggotaForm: React.FC<AnggotaFormProps> = ({
   const [isDragging, setIsDragging] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const kabupatenOptions = useMemo(() => {
-    const found = INDONESIA_PROVINCES.find((p) => p.nama === provinsi);
-    return found?.kabupatenKota ?? [];
-  }, [provinsi]);
 
   const processPhotoFile = (file: File | undefined) => {
     if (!file) return;
@@ -178,6 +175,8 @@ const AnggotaForm: React.FC<AnggotaFormProps> = ({
       golongan,
       tingkatan,
       ambalan: ambalan.trim(),
+      pangkalan: pangkalan.trim(),
+      ambacana: ambacana.trim(),
       status,
       kotaKelahiran: kotaKelahiran.trim() || undefined,
       tanggalLahir: tanggalLahir.trim() || undefined,
@@ -301,7 +300,15 @@ const AnggotaForm: React.FC<AnggotaFormProps> = ({
               <label className="block text-xs font-medium text-[#E5CDD5] mb-1.5">Golongan</label>
               <select
                 value={golongan}
-                onChange={(e) => setGolongan(e.target.value as Anggota['golongan'])}
+                onChange={(e) => {
+                  const nextGolongan = e.target.value as Anggota['golongan'];
+                  setGolongan(nextGolongan);
+                  if (nextGolongan === 'Pandega') {
+                    setTingkatan('-');
+                  } else if (tingkatan === '-') {
+                    setTingkatan('Bantara');
+                  }
+                }}
                 className={inputClass}
               >
                 <option value="Siaga">Siaga</option>
@@ -324,12 +331,13 @@ const AnggotaForm: React.FC<AnggotaFormProps> = ({
                 <option value="Bantara">Bantara</option>
                 <option value="Laksana">Laksana</option>
                 <option value="Garuda">Garuda</option>
+                <option value="-">-</option>
               </select>
             </div>
 
             <div>
               <label className="block text-xs font-medium text-[#E5CDD5] mb-1.5">
-                Ambalan / Satuan <span className="text-rose-400">*</span>
+                Organisasi <span className="text-rose-400">*</span>
               </label>
               <input
                 required
@@ -339,6 +347,46 @@ const AnggotaForm: React.FC<AnggotaFormProps> = ({
                 placeholder="Diponegoro / Cut Nyak Dien"
                 className={inputClass}
               />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-[#E5CDD5] mb-1.5">
+                Pangkalan
+              </label>
+              <input
+                type="text"
+                list="anggota-pangkalan-options"
+                value={pangkalan}
+                onChange={(e) => setPangkalan(e.target.value)}
+                placeholder="Contoh: SMA Negeri 1 Nusantara"
+                className={inputClass}
+              />
+              <datalist id="anggota-pangkalan-options">
+                {pangkalanSuggestions.map((item) => (
+                  <option key={item} value={item} />
+                ))}
+              </datalist>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#E5CDD5] mb-1.5">
+                Ambacana
+              </label>
+              <input
+                type="text"
+                list="anggota-ambacana-options"
+                value={ambacana}
+                onChange={(e) => setAmbacana(e.target.value)}
+                placeholder="Contoh: Ambacana Ramya Ratgata Selaawi"
+                className={inputClass}
+              />
+              <datalist id="anggota-ambacana-options">
+                {ambacanaSuggestions.map((item) => (
+                  <option key={item} value={item} />
+                ))}
+              </datalist>
             </div>
           </div>
         </div>
@@ -352,99 +400,20 @@ const AnggotaForm: React.FC<AnggotaFormProps> = ({
         </div>
 
         <div className="p-5 space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-[#E5CDD5] mb-1.5">Provinsi</label>
-            <select
-              value={provinsi}
-              onChange={(e) => {
-                setProvinsi(e.target.value);
-                setKabupaten('');
-                setManualKabupaten(false);
-              }}
-              className={inputClass}
-            >
-              <option value="">Pilih Provinsi</option>
-              {INDONESIA_PROVINCES.map((prov) => (
-                <option key={prov.nama} value={prov.nama}>
-                  {prov.nama}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <label className="block text-xs font-medium text-[#E5CDD5]">Kabupaten / Kota</label>
-              {provinsi && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setManualKabupaten((prev) => !prev);
-                    setKabupaten('');
-                  }}
-                  className="text-[11px] text-rose-300 hover:text-rose-200 transition-colors"
-                >
-                  {manualKabupaten ? 'Pilih dari daftar' : 'Ketik manual'}
-                </button>
-              )}
-            </div>
-
-            {manualKabupaten ? (
-              <input
-                type="text"
-                value={kabupaten}
-                onChange={(e) => setKabupaten(e.target.value)}
-                placeholder="Masukkan nama Kabupaten / Kota"
-                className={inputClass}
-              />
-            ) : (
-              <select
-                value={kabupaten}
-                disabled={!provinsi}
-                onChange={(e) => {
-                  setKabupaten(e.target.value);
-                }}
-                className={inputClass}
-              >
-                <option value="">
-                  {provinsi ? 'Pilih Kabupaten / Kota' : 'Pilih Provinsi terlebih dahulu'}
-                </option>
-                {kabupatenOptions.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-[#E5CDD5] mb-1.5">
-                Kecamatan
-              </label>
-              <input
-                type="text"
-                value={kecamatan}
-                onChange={(e) => setKecamatan(e.target.value)}
-                placeholder="Masukkan nama Kecamatan"
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#E5CDD5] mb-1.5">
-                Desa / Kelurahan
-              </label>
-              <input
-                type="text"
-                value={kelurahan}
-                onChange={(e) => setKelurahan(e.target.value)}
-                placeholder="Masukkan nama Desa / Kelurahan"
-                className={inputClass}
-              />
-            </div>
-          </div>
+          <IndonesiaAddressFields
+            provinsi={provinsi}
+            kabupaten={kabupaten}
+            kecamatan={kecamatan}
+            kelurahan={kelurahan}
+            onChange={(next) => {
+              setProvinsi(next.provinsi);
+              setKabupaten(next.kabupaten);
+              setKecamatan(next.kecamatan);
+              setKelurahan(next.kelurahan);
+            }}
+            inputClass={inputClass}
+            layout="stacked"
+          />
 
           <div>
             <label className="block text-xs font-medium text-[#E5CDD5] mb-1.5">
@@ -697,6 +666,31 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
     return Array.from(set);
   }, [data.organisasi, data.anggota]);
 
+  const pangkalanSuggestions = useMemo(() => {
+    const set = new Set<string>();
+    data.organisasi.forEach((o) => {
+      if (o.pangkalan?.trim()) set.add(o.pangkalan.trim());
+    });
+    data.anggota.forEach((a) => {
+      if (a.pangkalan?.trim()) set.add(a.pangkalan.trim());
+    });
+    return Array.from(set);
+  }, [data.organisasi, data.anggota]);
+
+  const ambacanaSuggestions = useMemo(() => {
+    const set = new Set<string>();
+    data.organisasi.forEach((o) => {
+      const isAmbalanOrRacana = o.jenis.startsWith('Ambalan') || o.jenis.startsWith('Racana');
+      if (!isAmbalanOrRacana && o.nama.trim()) {
+        set.add(o.nama.trim());
+      }
+    });
+    data.anggota.forEach((a) => {
+      if (a.ambacana?.trim()) set.add(a.ambacana.trim());
+    });
+    return Array.from(set);
+  }, [data.organisasi, data.anggota]);
+
   const filteredAnggota = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.anggota.filter((a) => {
@@ -711,6 +705,8 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
         a.nama.toLowerCase().includes(q) ||
         a.nta.toLowerCase().includes(q) ||
         a.ambalan.toLowerCase().includes(q) ||
+        (a.pangkalan ?? '').toLowerCase().includes(q) ||
+        (a.ambacana ?? '').toLowerCase().includes(q) ||
         (a.kabupaten ?? '').toLowerCase().includes(q);
       return matchGender && matchTingkatan && matchAmbalan && matchQuery;
     });
@@ -736,7 +732,7 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari No. NTA, nama anggota, atau ambalan..."
+              placeholder="Cari No. NTA, nama anggota, organisasi, pangkalan, atau ambacana..."
               className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] text-[#FAF2F5] placeholder:text-[#9C7683] text-sm focus:outline-none focus:border-[#C81E4B]"
             />
           </div>
@@ -789,6 +785,7 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
             <option value="Bantara">Bantara</option>
             <option value="Laksana">Laksana</option>
             <option value="Garuda">Garuda</option>
+            <option value="-">-</option>
           </select>
         </div>
 
@@ -829,6 +826,8 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
                   <th className="py-3 px-4">Golongan</th>
                   <th className="py-3 px-4">Tingkatan</th>
                   <th className="py-3 px-4">Organisasi</th>
+                  <th className="py-3 px-4">Pangkalan</th>
+                  <th className="py-3 px-4">Ambacana</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Aksi</th>
                 </tr>
@@ -870,6 +869,12 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
                       {a.tingkatan}
                     </td>
                     <td className="py-3 px-4 text-[#DFC7CF] whitespace-nowrap">{a.ambalan}</td>
+                    <td className="py-3 px-4 text-[#DFC7CF] whitespace-nowrap">
+                      {a.pangkalan || '-'}
+                    </td>
+                    <td className="py-3 px-4 text-[#DFC7CF] whitespace-nowrap">
+                      {a.ambacana || '-'}
+                    </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <span
                         className={`text-xs font-semibold ${
@@ -935,6 +940,8 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
           <AnggotaForm
             key={editing ? `edit-${editing.id}` : 'create'}
             editing={editing}
+            pangkalanSuggestions={pangkalanSuggestions}
+            ambacanaSuggestions={ambacanaSuggestions}
             onCancel={() => setModalOpen(false)}
             onNotify={onNotify}
             onSubmit={(payload) => {
@@ -1263,6 +1270,20 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
                             <div className="text-[11px] text-[#9C7683]">Ambalan / Satuan</div>
                             <div className="text-sm font-medium text-white mt-0.5 truncate">
                               {viewingAnggota.ambalan || '-'}
+                            </div>
+                          </div>
+
+                          <div className="rounded-lg border border-[#3D1A26] bg-[#14050A] px-3.5 py-2.5">
+                            <div className="text-[11px] text-[#9C7683]">Pangkalan</div>
+                            <div className="text-sm font-medium text-white mt-0.5 truncate">
+                              {viewingAnggota.pangkalan || '-'}
+                            </div>
+                          </div>
+
+                          <div className="rounded-lg border border-[#3D1A26] bg-[#14050A] px-3.5 py-2.5">
+                            <div className="text-[11px] text-[#9C7683]">Ambacana</div>
+                            <div className="text-sm font-medium text-white mt-0.5 truncate">
+                              {viewingAnggota.ambacana || '-'}
                             </div>
                           </div>
 

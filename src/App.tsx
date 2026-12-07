@@ -16,6 +16,7 @@ import { DashboardView } from './components/views/DashboardView';
 import { InventarisView } from './components/views/InventarisView';
 import { KeanggotaanView } from './components/views/KeanggotaanView';
 import { KepengurusanView } from './components/views/KepengurusanView';
+import { KeuanganView } from './components/views/KeuanganView';
 import { AuthSession, LoginView } from './components/views/LoginView';
 import { OrganisasiView } from './components/views/OrganisasiView';
 import { PengembanganView } from './components/views/PengembanganView';
@@ -73,6 +74,15 @@ export default function App() {
     addNotulensi,
     updateNotulensi,
     deleteNotulensi,
+    addIuranAnggota,
+    updateIuranAnggota,
+    deleteIuranAnggota,
+    addAnggaranKegiatan,
+    updateAnggaranKegiatan,
+    deleteAnggaranKegiatan,
+    addTransaksiKeuangan,
+    updateTransaksiKeuangan,
+    deleteTransaksiKeuangan,
     checkInByTicketCode,
     undoCheckIn,
     updatePengaturan,
@@ -107,6 +117,7 @@ export default function App() {
     inventaris: false,
     agenda: false,
     administrasi: true,
+    keuangan: false,
     karier: true,
   });
 
@@ -597,6 +608,72 @@ export default function App() {
     [activePermissions.canDelete, deleteNotulensi, denyPermission]
   );
 
+  const guardedAddIuran = useCallback(
+    (payload: Parameters<typeof addIuranAnggota>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('mencatat iuran anggota');
+      addIuranAnggota(payload);
+    },
+    [activePermissions.canCreate, addIuranAnggota, denyPermission]
+  );
+  const guardedUpdateIuran = useCallback(
+    (id: number, updates: Parameters<typeof updateIuranAnggota>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah status atau nominal iuran anggota');
+      updateIuranAnggota(id, updates);
+    },
+    [activePermissions.canEdit, updateIuranAnggota, denyPermission]
+  );
+  const guardedDeleteIuran = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus data iuran anggota');
+      deleteIuranAnggota(id);
+    },
+    [activePermissions.canDelete, deleteIuranAnggota, denyPermission]
+  );
+
+  const guardedAddAnggaran = useCallback(
+    (payload: Parameters<typeof addAnggaranKegiatan>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('menambah anggaran kegiatan');
+      addAnggaranKegiatan(payload);
+    },
+    [activePermissions.canCreate, addAnggaranKegiatan, denyPermission]
+  );
+  const guardedUpdateAnggaran = useCallback(
+    (id: number, updates: Parameters<typeof updateAnggaranKegiatan>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah anggaran kegiatan');
+      updateAnggaranKegiatan(id, updates);
+    },
+    [activePermissions.canEdit, updateAnggaranKegiatan, denyPermission]
+  );
+  const guardedDeleteAnggaran = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus anggaran kegiatan');
+      deleteAnggaranKegiatan(id);
+    },
+    [activePermissions.canDelete, deleteAnggaranKegiatan, denyPermission]
+  );
+
+  const guardedAddTransaksi = useCallback(
+    (payload: Parameters<typeof addTransaksiKeuangan>[0]) => {
+      if (!activePermissions.canCreate) return denyPermission('mencatat transaksi keuangan organisasi');
+      addTransaksiKeuangan(payload);
+    },
+    [activePermissions.canCreate, addTransaksiKeuangan, denyPermission]
+  );
+  const guardedUpdateTransaksi = useCallback(
+    (id: number, updates: Parameters<typeof updateTransaksiKeuangan>[1]) => {
+      if (!activePermissions.canEdit) return denyPermission('mengubah transaksi keuangan organisasi');
+      updateTransaksiKeuangan(id, updates);
+    },
+    [activePermissions.canEdit, updateTransaksiKeuangan, denyPermission]
+  );
+  const guardedDeleteTransaksi = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) return denyPermission('menghapus transaksi keuangan organisasi');
+      deleteTransaksiKeuangan(id);
+    },
+    [activePermissions.canDelete, deleteTransaksiKeuangan, denyPermission]
+  );
+
   const guardedAddInventaris = useCallback(
     (payload: Parameters<typeof addInventaris>[0]) => {
       if (!activePermissions.canCreate) return denyPermission('menambah data inventaris');
@@ -814,7 +891,8 @@ export default function App() {
               />
             )}
 
-            {activeMenu === 'kepengurusan' && (
+            {((activeMenu === 'organisasi' && activeSubmenu === 'pembina') ||
+              activeMenu === 'kepengurusan') && (
               <KepengurusanView
                 activeSubmenu={activeSubmenu}
                 data={data}
@@ -830,23 +908,26 @@ export default function App() {
               />
             )}
 
-            {activeMenu === 'organisasi' && (
-              <OrganisasiView
-                activeSubmenu={activeSubmenu}
-                data={data}
-                permissions={activePermissions}
-                onAddOrganisasi={guardedAddOrganisasi}
-                onUpdateOrganisasi={guardedUpdateOrganisasi}
-                onDeleteOrganisasi={guardedDeleteOrganisasi}
-                onAddPengurus={guardedAddPengurus}
-                onAddPasbaraAngkatan={guardedAddPasbaraAngkatan}
-                onUpdatePasbaraAngkatan={guardedUpdatePasbaraAngkatan}
-                onDeletePasbaraAngkatan={guardedDeletePasbaraAngkatan}
-                onNotify={addToast}
-              />
-            )}
+            {activeMenu === 'organisasi' &&
+              activeSubmenu !== 'pembina' &&
+              activeSubmenu !== 'kelola-anggota' && (
+                <OrganisasiView
+                  activeSubmenu={activeSubmenu}
+                  data={data}
+                  permissions={activePermissions}
+                  onAddOrganisasi={guardedAddOrganisasi}
+                  onUpdateOrganisasi={guardedUpdateOrganisasi}
+                  onDeleteOrganisasi={guardedDeleteOrganisasi}
+                  onAddPengurus={guardedAddPengurus}
+                  onAddPasbaraAngkatan={guardedAddPasbaraAngkatan}
+                  onUpdatePasbaraAngkatan={guardedUpdatePasbaraAngkatan}
+                  onDeletePasbaraAngkatan={guardedDeletePasbaraAngkatan}
+                  onNotify={addToast}
+                />
+              )}
 
-            {activeMenu === 'keanggotaan' && (
+            {((activeMenu === 'organisasi' && activeSubmenu === 'kelola-anggota') ||
+              activeMenu === 'keanggotaan') && (
               <KeanggotaanView
                 activeSubmenu={activeSubmenu}
                 data={data}
@@ -938,6 +1019,24 @@ export default function App() {
                 onResetSeed={guardedResetSeed}
                 onSyncGas={guardedSyncGas}
                 onUpdateAuthAccount={handleUpdateAuthAccount}
+                onNotify={addToast}
+              />
+            )}
+
+            {activeMenu === 'keuangan' && (
+              <KeuanganView
+                activeSubmenu={activeSubmenu}
+                data={data}
+                permissions={activePermissions}
+                onAddIuran={guardedAddIuran}
+                onUpdateIuran={guardedUpdateIuran}
+                onDeleteIuran={guardedDeleteIuran}
+                onAddAnggaran={guardedAddAnggaran}
+                onUpdateAnggaran={guardedUpdateAnggaran}
+                onDeleteAnggaran={guardedDeleteAnggaran}
+                onAddTransaksi={guardedAddTransaksi}
+                onUpdateTransaksi={guardedUpdateTransaksi}
+                onDeleteTransaksi={guardedDeleteTransaksi}
                 onNotify={addToast}
               />
             )}

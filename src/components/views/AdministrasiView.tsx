@@ -39,6 +39,10 @@ import {
   UserPermissions,
 } from '../../types/sipramuka';
 import { todayISODate } from '../../utils/exportUtils';
+import {
+  loadDokumenLampiranChunksFromFirestore,
+  loadSuratLampiranChunksFromFirestore,
+} from '../../utils/firestoreSync';
 import { Modal } from '../Modal';
 
 interface AdministrasiViewProps {
@@ -57,7 +61,8 @@ interface AdministrasiViewProps {
   onNotify?: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-const MAX_PDF_BYTES = 550 * 1024; // ~550 KB raw file -> <= ~740 KB base64 inside Firestore 1 MiB limit
+const MAX_DOKUMEN_PDF_BYTES = 10 * 1024 * 1024; // 10 MB untuk E-Proposal & LPJ
+const MAX_SURAT_PDF_BYTES = 5 * 1024 * 1024; // 5 MB untuk Catatan Surat
 
 const inputClass =
   'w-full px-3 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] text-[#FAF2F5] placeholder:text-[#9C7683] text-sm focus:outline-none focus:border-[#C81E4B]';
@@ -65,7 +70,9 @@ const inputClass =
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return '-';
   if (bytes < 1024) return `${bytes} B`;
-  return `${Math.round(bytes / 1024)} KB`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  const mb = bytes / (1024 * 1024);
+  return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
 }
 
 function formatRupiah(value?: number): string {
@@ -181,9 +188,48 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
     const total = data.suratMenyurat.length;
     const masuk = data.suratMenyurat.filter((s) => s.jenis === 'Surat Masuk').length;
     const keluar = data.suratMenyurat.filter((s) => s.jenis === 'Surat Keluar').length;
-    const berlampiran = data.suratMenyurat.filter((s) => Boolean(s.lampiranDataUrl)).length;
+    const berlampiran = data.suratMenyurat.filter((s) =>
+      Boolean(s.lampiranDataUrl || (s.lampiranChunkCount && s.lampiranChunkCount > 0))
+    ).length;
     return { total, masuk, keluar, berlampiran };
   }, [data.suratMenyurat]);
+
+  const [loadingSuratPdfId, setLoadingSuratPdfId] = useState<number | null>(null);
+
+  const resolveSuratPdfUrl = async (item: SuratMenyurat): Promise<string | null> => {
+    if (item.lampiranDataUrl) return item.lampiranDataUrl;
+    if (item.lampiranChunkCount && item.lampiranChunkCount > 0) {
+      try {
+        setLoadingSuratPdfId(item.id);
+        const loaded = await loadSuratLampiranChunksFromFirestore(
+          item.id,
+          item.lampiranChunkCount
+        );
+        if (!loaded) {
+          onNotify?.('Lampiran PDF tidak ditemukan di server.', 'error');
+        }
+        return loaded;
+      } catch {
+        onNotify?.('Gagal memuat lampiran PDF dari server.', 'error');
+        return null;
+      } finally {
+        setLoadingSuratPdfId(null);
+      }
+    }
+    return null;
+  };
+
+  const handlePreviewSuratPdf = async (item: SuratMenyurat) => {
+    const url = await resolveSuratPdfUrl(item);
+    if (!url) return;
+    setPreviewTarget({
+      title: item.perihal,
+      subtitle: `${item.jenis} · ${item.nomorSurat}`,
+      fileName: item.lampiranNama || `${item.nomorSurat}.pdf`,
+      fileSize: item.lampiranUkuran,
+      dataUrl: url,
+    });
+  };
 
   const openCreateSurat = () => {
     setEditingSurat(null);
@@ -191,19 +237,31 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
     setSuratModalOpen(true);
   };
 
-  const openEditSurat = (item: SuratMenyurat) => {
+  const openEditSurat = async (item: SuratMenyurat) => {
     setEditingSurat(item);
-    setSuratAttachment(
-      item.lampiranDataUrl
-        ? {
-            nama: item.lampiranNama || 'lampiran-surat.pdf',
-            mime: item.lampiranMime || 'application/pdf',
-            ukuran: item.lampiranUkuran || 0,
-            dataUrl: item.lampiranDataUrl,
-          }
-        : null
-    );
+    if (item.lampiranDataUrl) {
+      setSuratAttachment({
+        nama: item.lampiranNama || 'lampiran-surat.pdf',
+        mime: item.lampiranMime || 'application/pdf',
+        ukuran: item.lampiranUkuran || 0,
+        dataUrl: item.lampiranDataUrl,
+      });
+      setSuratModalOpen(true);
+      return;
+    }
+    setSuratAttachment(null);
     setSuratModalOpen(true);
+    if (item.lampiranChunkCount && item.lampiranChunkCount > 0) {
+      const loaded = await resolveSuratPdfUrl(item);
+      if (loaded) {
+        setSuratAttachment({
+          nama: item.lampiranNama || 'lampiran-surat.pdf',
+          mime: item.lampiranMime || 'application/pdf',
+          ukuran: item.lampiranUkuran || 0,
+          dataUrl: loaded,
+        });
+      }
+    }
   };
 
   // ==================== 2. E-PROPOSAL & LPJ STATE ====================
@@ -213,6 +271,8 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
   const [dokModalOpen, setDokModalOpen] = useState(false);
   const [editingDok, setEditingDok] = useState<DokumenKegiatan | null>(null);
   const [dokAttachment, setDokAttachment] = useState<PdfAttachmentPayload | null>(null);
+  const [loadingDokPdfId, setLoadingDokPdfId] = useState<number | null>(null);
+  const [loadingDokModalPdf, setLoadingDokModalPdf] = useState(false);
 
   const filteredDok = useMemo(() => {
     const q = dokSearch.trim().toLowerCase();
@@ -239,25 +299,76 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
     return { total, diajukan, revisi, disetujui };
   }, [data.dokumenKegiatan]);
 
+  const resolveDokPdfUrl = async (dok: DokumenKegiatan): Promise<string | null> => {
+    if (dok.lampiranDataUrl) return dok.lampiranDataUrl;
+    if (dok.lampiranChunkCount && dok.lampiranChunkCount > 0) {
+      try {
+        setLoadingDokPdfId(dok.id);
+        const loaded = await loadDokumenLampiranChunksFromFirestore(
+          dok.id,
+          dok.lampiranChunkCount
+        );
+        if (!loaded) {
+          onNotify?.('Lampiran PDF dokumen tidak ditemukan di server.', 'error');
+        }
+        return loaded;
+      } catch {
+        onNotify?.('Gagal memuat lampiran PDF dokumen dari server.', 'error');
+        return null;
+      } finally {
+        setLoadingDokPdfId(null);
+      }
+    }
+    return null;
+  };
+
+  const handlePreviewDokPdf = async (dok: DokumenKegiatan) => {
+    const url = await resolveDokPdfUrl(dok);
+    if (!url) return;
+    setPreviewTarget({
+      title: dok.judul,
+      subtitle: `${dok.jenis} · ${dok.kodeDokumen || ''} · Status: ${dok.status}`,
+      fileName: dok.lampiranNama || `${dok.kodeDokumen || 'dokumen'}.pdf`,
+      fileSize: dok.lampiranUkuran,
+      dataUrl: url,
+    });
+  };
+
   const openCreateDok = () => {
     setEditingDok(null);
     setDokAttachment(null);
+    setLoadingDokModalPdf(false);
     setDokModalOpen(true);
   };
 
-  const openEditDok = (item: DokumenKegiatan) => {
+  const openEditDok = async (item: DokumenKegiatan) => {
     setEditingDok(item);
-    setDokAttachment(
-      item.lampiranDataUrl
-        ? {
-            nama: item.lampiranNama || 'dokumen-kegiatan.pdf',
-            mime: item.lampiranMime || 'application/pdf',
-            ukuran: item.lampiranUkuran || 0,
-            dataUrl: item.lampiranDataUrl,
-          }
-        : null
-    );
+    if (item.lampiranDataUrl) {
+      setDokAttachment({
+        nama: item.lampiranNama || 'dokumen-kegiatan.pdf',
+        mime: item.lampiranMime || 'application/pdf',
+        ukuran: item.lampiranUkuran || 0,
+        dataUrl: item.lampiranDataUrl,
+      });
+      setLoadingDokModalPdf(false);
+      setDokModalOpen(true);
+      return;
+    }
+    setDokAttachment(null);
     setDokModalOpen(true);
+    if (item.lampiranChunkCount && item.lampiranChunkCount > 0) {
+      setLoadingDokModalPdf(true);
+      const loaded = await resolveDokPdfUrl(item);
+      setLoadingDokModalPdf(false);
+      if (loaded) {
+        setDokAttachment({
+          nama: item.lampiranNama || 'dokumen-kegiatan.pdf',
+          mime: item.lampiranMime || 'application/pdf',
+          ukuran: item.lampiranUkuran || 0,
+          dataUrl: loaded,
+        });
+      }
+    }
   };
 
   // ==================== 3. NOTULENSI RAPAT STATE ====================
@@ -350,7 +461,8 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
 
   const handlePdfFileSelect = (
     e: React.ChangeEvent<HTMLInputElement>,
-    onLoaded: (payload: PdfAttachmentPayload) => void
+    onLoaded: (payload: PdfAttachmentPayload) => void,
+    maxBytes: number = MAX_DOKUMEN_PDF_BYTES
   ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -362,9 +474,9 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
       onNotify?.('Format berkas tidak valid. Harap unggah dokumen PDF (.pdf).', 'error');
       return;
     }
-    if (file.size > MAX_PDF_BYTES) {
+    if (file.size > maxBytes) {
       onNotify?.(
-        `Ukuran PDF (${formatBytes(file.size)}) melebihi batas maksimal 550 KB agar tersimpan ke Firestore.`,
+        `Ukuran PDF (${formatBytes(file.size)}) melebihi batas maksimal ${formatBytes(maxBytes)}.`,
         'error'
       );
       return;
@@ -596,22 +708,18 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
                           {item.pengirimTujuan}
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          {item.lampiranDataUrl ? (
+                          {item.lampiranDataUrl ||
+                          (item.lampiranChunkCount && item.lampiranChunkCount > 0) ? (
                             <button
                               type="button"
-                              onClick={() =>
-                                setPreviewTarget({
-                                  title: item.perihal,
-                                  subtitle: `${item.jenis} · ${item.nomorSurat}`,
-                                  fileName: item.lampiranNama || `${item.nomorSurat}.pdf`,
-                                  fileSize: item.lampiranUkuran,
-                                  dataUrl: item.lampiranDataUrl!,
-                                })
-                              }
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-xs font-medium text-rose-200 transition-colors whitespace-nowrap"
+                              disabled={loadingSuratPdfId === item.id}
+                              onClick={() => void handlePreviewSuratPdf(item)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-xs font-medium text-rose-200 transition-colors whitespace-nowrap disabled:opacity-60"
                             >
                               <Eye className="w-3.5 h-3.5" />
-                              <span>Lihat PDF</span>
+                              <span>
+                                {loadingSuratPdfId === item.id ? 'Memuat...' : 'Lihat PDF'}
+                              </span>
                             </button>
                           ) : (
                             <span className="text-xs text-[#9C7683]">Belum diunggah</span>
@@ -863,22 +971,18 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
 
                     <div className="pt-3 border-t border-[#331520] flex items-center justify-between gap-2">
                       <div>
-                        {dok.lampiranDataUrl ? (
+                        {dok.lampiranDataUrl ||
+                        (dok.lampiranChunkCount && dok.lampiranChunkCount > 0) ? (
                           <button
                             type="button"
-                            onClick={() =>
-                              setPreviewTarget({
-                                title: dok.judul,
-                                subtitle: `${dok.jenis} · ${dok.kodeDokumen || ''} · Status: ${dok.status}`,
-                                fileName: dok.lampiranNama || `${dok.kodeDokumen || 'dokumen'}.pdf`,
-                                fileSize: dok.lampiranUkuran,
-                                dataUrl: dok.lampiranDataUrl!,
-                              })
-                            }
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-xs font-medium text-rose-200 transition-colors"
+                            disabled={loadingDokPdfId === dok.id}
+                            onClick={() => void handlePreviewDokPdf(dok)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-xs font-medium text-rose-200 transition-colors disabled:opacity-60"
                           >
                             <Eye className="w-3.5 h-3.5" />
-                            <span>Pratinjau PDF</span>
+                            <span>
+                              {loadingDokPdfId === dok.id ? 'Memuat...' : 'Pratinjau PDF'}
+                            </span>
                           </button>
                         ) : (
                           <span className="text-xs text-[#9C7683]">Tanpa berkas PDF</span>
@@ -890,7 +994,7 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
                           {canEdit && (
                             <button
                               type="button"
-                              onClick={() => openEditDok(dok)}
+                              onClick={() => void openEditDok(dok)}
                               title="Edit Dokumen"
                               aria-label={`Edit ${dok.judul}`}
                               className="p-1.5 rounded-lg border border-[#4E2231] bg-[#16070C] hover:bg-[#2C101A] text-[#DFC7CF] hover:text-white transition-colors"
@@ -1112,7 +1216,7 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
       <Modal
         isOpen={suratModalOpen}
         title={editingSurat ? 'Edit Arsip Surat' : 'Catat Surat Masuk / Keluar'}
-        subtitle="Simpan metadata surat dan lampiran PDF maksimal 550 KB"
+        subtitle="Simpan metadata surat dan lampiran PDF maksimal 5 MB"
         maxWidthClass="max-w-xl"
         onClose={() => setSuratModalOpen(false)}
       >
@@ -1231,7 +1335,7 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
 
           <div>
             <label className="block text-xs font-medium text-[#E5CDD5] mb-1.5">
-              Lampiran Berkas PDF (Opsional, maks. 550 KB)
+              Lampiran Berkas PDF (Opsional, maks. 5 MB)
             </label>
             {suratAttachment ? (
               <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-[#4E2231] bg-[#16070C]">
@@ -1263,7 +1367,7 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
                   type="file"
                   accept="application/pdf,.pdf"
                   className="hidden"
-                  onChange={(e) => handlePdfFileSelect(e, setSuratAttachment)}
+                  onChange={(e) => handlePdfFileSelect(e, setSuratAttachment, MAX_SURAT_PDF_BYTES)}
                 />
               </label>
             )}
@@ -1293,7 +1397,7 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
       <Modal
         isOpen={dokModalOpen}
         title={editingDok ? 'Edit E-Proposal / LPJ' : 'Ajukan E-Proposal / LPJ'}
-        subtitle="Kelola dokumen pengajuan kegiatan dan tracking status persetujuan"
+        subtitle="Kelola dokumen pengajuan kegiatan, status persetujuan, dan lampiran PDF maksimal 10 MB"
         maxWidthClass="max-w-xl"
         onClose={() => setDokModalOpen(false)}
       >
@@ -1448,9 +1552,13 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
 
           <div>
             <label className="block text-xs font-medium text-[#E5CDD5] mb-1.5">
-              Lampiran Berkas PDF (Opsional, maks. 550 KB)
+              Lampiran Berkas PDF (Opsional, maks. 10 MB)
             </label>
-            {dokAttachment ? (
+            {loadingDokModalPdf ? (
+              <div className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg border border-[#4E2231] bg-[#16070C] text-xs text-[#DFC7CF]">
+                <span>Memuat lampiran PDF tersimpan...</span>
+              </div>
+            ) : dokAttachment ? (
               <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-[#4E2231] bg-[#16070C]">
                 <div className="min-w-0 flex items-center gap-2">
                   <Paperclip className="w-4 h-4 text-rose-300 shrink-0" />
@@ -1475,12 +1583,12 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
             ) : (
               <label className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg border border-dashed border-[#4E2231] bg-[#16070C] hover:border-[#C81E4B] text-xs text-[#DFC7CF] cursor-pointer transition-colors">
                 <Upload className="w-4 h-4 text-rose-300" />
-                <span>Unggah file PDF Proposal / LPJ</span>
+                <span>Unggah file PDF Proposal / LPJ (Maks. 10 MB)</span>
                 <input
                   type="file"
                   accept="application/pdf,.pdf"
                   className="hidden"
-                  onChange={(e) => handlePdfFileSelect(e, setDokAttachment)}
+                  onChange={(e) => handlePdfFileSelect(e, setDokAttachment, MAX_DOKUMEN_PDF_BYTES)}
                 />
               </label>
             )}
@@ -1496,7 +1604,8 @@ export const AdministrasiView: React.FC<AdministrasiViewProps> = ({
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white font-semibold"
+              disabled={loadingDokModalPdf}
+              className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white font-semibold disabled:opacity-60"
             >
               Simpan Dokumen
             </button>

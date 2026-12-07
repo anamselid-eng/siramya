@@ -68,50 +68,9 @@ export const KartuAnggotaVirtual: React.FC<KartuAnggotaVirtualProps> = ({
   } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
-  const [processedFoto, setProcessedFoto] = useState<string | undefined>(() =>
-    foto && !isJpegImageSource(foto) ? foto : undefined
-  );
-  const [processingBg, setProcessingBg] = useState<boolean>(() =>
-    Boolean(foto && isJpegImageSource(foto))
-  );
-
-  useEffect(() => {
-    let active = true;
-    if (!foto) {
-      setProcessedFoto(undefined);
-      setProcessingBg(false);
-      return () => {
-        active = false;
-      };
-    }
-
-    if (!isJpegImageSource(foto)) {
-      setProcessedFoto(foto);
-      setProcessingBg(false);
-      return () => {
-        active = false;
-      };
-    }
-
-    setProcessingBg(true);
-    getProcessedKtaPortrait(foto)
-      .then((cutout) => {
-        if (!active) return;
-        setProcessedFoto(cutout || foto);
-      })
-      .finally(() => {
-        if (active) setProcessingBg(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [foto]);
-
-  const topOrgCaption = (organisasi || gugusDepan || 'GERAKAN PRAMUKA').toUpperCase();
   const bottomOrgText = organisasi || gugusDepan || 'Gerakan Pramuka';
   const leftLogoSrc = orgLogo || KTA_DEFAULT_LEFT_LOGO;
-  const displayFoto = processedFoto ?? (!processingBg ? foto : undefined);
+  const displayFoto = foto;
   const canDragPhoto = Boolean(isEditingPhoto && displayFoto && onChangeFotoAdjust);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -197,30 +156,20 @@ export const KartuAnggotaVirtual: React.FC<KartuAnggotaVirtualProps> = ({
             : 'pointer-events-none'
         }`}
       >
-        {foto ? (
-          processingBg ? (
-            <div className="w-full h-full flex items-center justify-center pb-20">
-              <div className="px-3 py-1.5 rounded-full bg-rose-950/10 text-[#73061F] text-[10px] font-semibold animate-pulse">
-                Menghapus latar foto...
-              </div>
-            </div>
-          ) : (
-            displayFoto && (
-              <img
-                src={displayFoto}
-                alt={nama}
-                draggable={false}
-                referrerPolicy="no-referrer"
-                style={{
-                  transform: `translate(${adjust.x}px, ${adjust.y}px) scale(${adjust.scale})`,
-                  transformOrigin: 'center bottom',
-                }}
-                className={`w-full h-full object-contain object-bottom ${
-                  isDragging ? '' : 'transition-transform duration-75'
-                }`}
-              />
-            )
-          )
+        {foto && displayFoto ? (
+          <img
+            src={displayFoto}
+            alt={nama}
+            draggable={false}
+            referrerPolicy="no-referrer"
+            style={{
+              transform: `translate(${adjust.x}px, ${adjust.y}px) scale(${adjust.scale})`,
+              transformOrigin: 'center bottom',
+            }}
+            className={`w-full h-full object-contain object-bottom ${
+              isDragging ? '' : 'transition-transform duration-75'
+            }`}
+          />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center pb-28">
             <div className="w-24 h-24 rounded-full bg-rose-900/10 border-2 border-[#73061F]/25 flex items-center justify-center text-2xl font-extrabold text-[#73061F] tracking-tight">

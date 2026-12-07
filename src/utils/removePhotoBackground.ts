@@ -201,8 +201,8 @@ export async function removePortraitBackground(src: string): Promise<string> {
     borderSamples += 1;
   }
   const avgBorderSpread = borderSamples > 0 ? borderSpreadSum / borderSamples : 6;
-  const baseThreshold = Math.min(54, Math.max(30, 32 + avgBorderSpread * 1.4));
-  const maxDriftThreshold = baseThreshold + 16;
+  const baseThreshold = Math.min(42, Math.max(24, 22 + avgBorderSpread * 1.1));
+  const maxDriftThreshold = baseThreshold + 12;
 
   // Mask: 0 = foreground, 1 = background
   const bgMask = new Uint8Array(total);
@@ -219,7 +219,7 @@ export async function removePortraitBackground(src: string): Promise<string> {
     const g = data[p + 1];
     const b = data[p + 2];
     const { dist } = minClusterDistance(r, g, b, clusters);
-    if (dist <= baseThreshold * 1.15) {
+    if (dist <= baseThreshold) {
       visited[idx] = 1;
       bgMask[idx] = 1;
       queue[tail++] = idx;
@@ -229,7 +229,7 @@ export async function removePortraitBackground(src: string): Promise<string> {
   for (let x = 0; x < w; x += 1) {
     trySeed(x, 0);
   }
-  const sideBottomLimit = Math.floor(h * 0.88);
+  const sideBottomLimit = Math.floor(h * 0.85);
   for (let y = 0; y < sideBottomLimit; y += 1) {
     trySeed(0, y);
     trySeed(w - 1, y);
@@ -253,29 +253,34 @@ export async function removePortraitBackground(src: string): Promise<string> {
       if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
       const nIdx = ny * w + nx;
       if (visited[nIdx]) continue;
-      visited[nIdx] = 1;
 
       const np = nIdx * 4;
       const nr = data[np];
       const ng = data[np + 1];
       const nb = data[np + 2];
 
+      // Guard: Never erase skin, dark hair/clothes inside the portrait subject
+      if (isLikelySkin(nr, ng, nb) && ny > h * 0.18 && nx > w * 0.22 && nx < w * 0.78) {
+        continue;
+      }
+
+      visited[nIdx] = 1;
       const { dist: clusterDist } = minClusterDistance(nr, ng, nb, clusters);
       const stepDist = Math.sqrt(colorDistSq(cr, cg, cb, nr, ng, nb) / 9);
       const edgeVal = edge[nIdx];
       const skinGuard = !dominantIsSkinLike && isLikelySkin(nr, ng, nb);
 
       const allowedPalette = skinGuard
-        ? baseThreshold * 0.42
-        : edgeVal > 28
-          ? baseThreshold * 0.68
-          : baseThreshold;
+        ? baseThreshold * 0.35
+        : edgeVal > 30
+          ? baseThreshold * 0.55
+          : baseThreshold * 0.9;
 
       const matchesPalette = clusterDist <= allowedPalette;
       const smoothGradientStep =
         !skinGuard &&
-        stepDist <= 12 &&
-        edgeVal < 20 &&
+        stepDist <= 8 &&
+        edgeVal < 15 &&
         clusterDist <= maxDriftThreshold;
 
       if (matchesPalette || smoothGradientStep) {

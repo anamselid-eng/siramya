@@ -32,6 +32,7 @@ export type SubmenuId =
   | 'kelola-kategori'
   | 'tinjau-aset'
   | 'perbaikan-inventaris'
+  | 'peminjaman-inventaris'
   | 'daftar-acara'
   | 'peserta-kegiatan'
   | 'cek-in-qr'
@@ -367,6 +368,29 @@ export interface KategoriInventaris {
   penanggungJawab: string;
 }
 
+export type StatusPeminjamanInventaris = 'Dipinjam' | 'Dikembalikan' | 'Terlambat';
+
+export interface PeminjamanInventaris {
+  id: number;
+  kodePeminjaman: string;
+  inventarisId: number;
+  kodeBarang: string;
+  namaBarang: string;
+  jumlahDipinjam: number;
+  namaPeminjam: string;
+  ntaPeminjam?: string;
+  organisasiPeminjam?: string;
+  noTeleponPeminjam?: string;
+  keperluan: string;
+  tanggalPinjam: string;
+  tanggalRencanaKembali: string;
+  tanggalKembali?: string;
+  kondisiKembali?: KondisiAset;
+  petugasSerah?: string;
+  catatan?: string;
+  status: StatusPeminjamanInventaris;
+}
+
 export interface Agenda {
   id: number;
   kode?: string;
@@ -485,6 +509,7 @@ export interface SipramukaData {
   diklat: RiwayatDiklat[];
   inventaris: Inventaris[];
   kategoriInventaris: KategoriInventaris[];
+  peminjamanInventaris: PeminjamanInventaris[];
   agenda: Agenda[];
   pesertaAgenda: PesertaAgenda[];
   suratMenyurat: SuratMenyurat[];
@@ -503,7 +528,19 @@ export interface ToastItem {
   type: 'success' | 'error' | 'info';
 }
 
-export type AccountType = 'admin_utama' | 'pengelola_data';
+export type ManagedMenuId =
+  | 'administrasi'
+  | 'organisasi'
+  | 'pengembangan'
+  | 'inventaris'
+  | 'agenda'
+  | 'keuangan';
+
+export type AccountType =
+  | 'admin_utama'
+  | 'pengelola_administrasi'
+  | 'pengelola_keuangan'
+  | 'pengelola_data';
 
 export interface UserPermissions {
   canCreate: boolean;
@@ -518,6 +555,7 @@ export interface ManagedUserRecord {
   role: string;
   accountType: AccountType;
   permissions: UserPermissions;
+  allowedMenus: ManagedMenuId[];
   createdAt?: string;
   updatedAt?: string;
   isEnvAdmin?: boolean;

@@ -1,5 +1,17 @@
+import { removeBackground } from '@imgly/background-removal';
+
+export interface PortraitRemovalResult {
+  dataUrl: string;
+  backgroundRemoved: boolean;
+  alreadyTransparent: boolean;
+  fallbackUsed: boolean;
+}
+
 const portraitCutoutCache = new Map<string, string>();
 const portraitPendingCache = new Map<string, Promise<string>>();
+
+const MAX_INFERENCE_DIM = 960;
+const MAX_FIRESTORE_SAFE_DATAURL_CHARS = 420_000;
 
 export function isJpegImageSource(src?: string): boolean {
   if (!src) return false;
@@ -10,229 +22,153 @@ export function isJpegImageSource(src?: string): boolean {
   return /\.(jpe?g)(\?.*)?$/i.test(trimmed);
 }
 
-function loadImageForMatting(src: string): Promise<HTMLImageElement> {
+function loadImageElement(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    if (!src.startsWith('data:')) {
+    if (!src.startsWith('data:') && !src.startsWith('blob:')) {
       img.crossOrigin = 'anonymous';
     }
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Gagal memuat gambar untuk penghapusan latar.'));
+    img.onerror = () => reject(new Error('Gagal memuat gambar foto.'));
     img.src = src;
   });
 }
 
-interface ColorCluster {
-  r: number;
-  g: number;
-  b: number;
-  count: number;
-}
-
-function colorDistSq(
-  r1: number,
-  g1: number,
-  b1: number,
-  r2: number,
-  g2: number,
-  b2: number
-): number {
-  const rMean = (r1 + r2) * 0.5;
-  const dr = r1 - r2;
-  const dg = g1 - g2;
-  const db = b1 - b2;
-  // Weighted perceptual RGB distance (Redmean approximation)
-  return (2 + rMean / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rMean) / 256) * db * db;
-}
-
-function isLikelySkin(r: number, g: number, b: number): boolean {
-  if (r <= 65 || g <= 40 || b <= 20) return false;
-  if (!(r > g && r > b)) return false;
-  if (Math.abs(r - g) < 12) return false;
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  if (max - min < 16) return false;
-  const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
-  const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
-  return cb >= 76 && cb <= 132 && cr >= 133 && cr <= 176;
-}
-
-function buildBorderClusters(
-  data: Uint8ClampedArray,
-  w: number,
-  h: number
-): ColorCluster[] {
-  const samples: Array<[number, number, number]> = [];
-  const addSample = (x: number, y: number) => {
-    const ix = Math.max(0, Math.min(w - 1, Math.round(x)));
-    const iy = Math.max(0, Math.min(h - 1, Math.round(y)));
-    const idx = (iy * w + ix) * 4;
-    if (data[idx + 3] < 200) return;
-    samples.push([data[idx], data[idx + 1], data[idx + 2]]);
-  };
-
-  const stepX = Math.max(2, Math.floor(w / 48));
-  for (let x = 0; x < w; x += stepX) {
-    addSample(x, 1);
-    addSample(x, 3);
-  }
-
-  const maxSideY = Math.floor(h * 0.78);
-  const stepY = Math.max(2, Math.floor(maxSideY / 36));
-  for (let y = 0; y < maxSideY; y += stepY) {
-    addSample(1, y);
-    addSample(w - 2, y);
-  }
-
-  const clusters: ColorCluster[] = [];
-  const mergeDistSq = 28 * 28 * 9;
-
-  for (const [r, g, b] of samples) {
-    let matched: ColorCluster | null = null;
-    let bestDist = Infinity;
-    for (const c of clusters) {
-      const d = colorDistSq(r, g, b, c.r, c.g, c.b);
-      if (d < mergeDistSq && d < bestDist) {
-        bestDist = d;
-        matched = c;
+function readFileAsDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Gagal membaca file gambar.'));
       }
-    }
-    if (matched) {
-      const nextCount = matched.count + 1;
-      matched.r = (matched.r * matched.count + r) / nextCount;
-      matched.g = (matched.g * matched.count + g) / nextCount;
-      matched.b = (matched.b * matched.count + b) / nextCount;
-      matched.count = nextCount;
-    } else if (clusters.length < 10) {
-      clusters.push({ r, g, b, count: 1 });
+    };
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function decodeToNormalizedCanvas(
+  source: File | string,
+  maxDim: number = MAX_INFERENCE_DIM
+): Promise<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; fallbackDataUrl: string }> {
+  if (typeof source !== 'string' && typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(source);
+      const srcW = bitmap.width;
+      const srcH = bitmap.height;
+      const scale = Math.min(1, maxDim / Math.max(1, srcW, srcH));
+      const w = Math.max(1, Math.round(srcW * scale));
+      const h = Math.max(1, Math.round(srcH * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) {
+        bitmap.close();
+        throw new Error('Canvas 2D tidak tersedia.');
+      }
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      bitmap.close();
+      const fallbackDataUrl = await readFileAsDataUrl(source);
+      return { canvas, ctx, fallbackDataUrl };
+    } catch {
+      // Fallback to Image element decoding below
     }
   }
 
-  clusters.sort((a, b) => b.count - a.count);
-  return clusters;
-}
-
-function minClusterDistance(
-  r: number,
-  g: number,
-  b: number,
-  clusters: ColorCluster[]
-): { dist: number; cluster: ColorCluster | null } {
-  let bestSq = Infinity;
-  let best: ColorCluster | null = null;
-  for (const c of clusters) {
-    const d = colorDistSq(r, g, b, c.r, c.g, c.b);
-    if (d < bestSq) {
-      bestSq = d;
-      best = c;
-    }
-  }
-  // Normalize back to ~0..255 perceptual scale
-  return { dist: Math.sqrt(bestSq / 9), cluster: best };
-}
-
-export async function removePortraitBackground(src: string): Promise<string> {
-  const img = await loadImageForMatting(src);
+  const dataUrl = typeof source === 'string' ? source : await readFileAsDataUrl(source);
+  const img = await loadImageElement(dataUrl);
   const srcW = img.naturalWidth || img.width;
   const srcH = img.naturalHeight || img.height;
-  if (!srcW || !srcH) return src;
+  if (!srcW || !srcH) {
+    throw new Error('Dimensi gambar tidak valid.');
+  }
 
-  const maxDim = 760;
   const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
-  const w = Math.max(24, Math.round(srcW * scale));
-  const h = Math.max(24, Math.round(srcH * scale));
+  const w = Math.max(1, Math.round(srcW * scale));
+  const h = Math.max(1, Math.round(srcH * scale));
 
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return src;
-
+  if (!ctx) {
+    throw new Error('Canvas 2D tidak tersedia.');
+  }
   ctx.drawImage(img, 0, 0, w, h);
-  const imageData = ctx.getImageData(0, 0, w, h);
-  const { data } = imageData;
-  const total = w * h;
+  return { canvas, ctx, fallbackDataUrl: dataUrl };
+}
 
-  // Luminance buffer & Sobel edge map
-  const lum = new Float32Array(total);
-  for (let i = 0; i < total; i += 1) {
-    const p = i * 4;
-    lum[i] = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
-  }
+function hasTransparentBorder(data: Uint8ClampedArray, w: number, h: number): boolean {
+  let transparentSamples = 0;
+  let totalSamples = 0;
 
-  const edge = new Float32Array(total);
-  for (let y = 1; y < h - 1; y += 1) {
-    for (let x = 1; x < w - 1; x += 1) {
-      const idx = y * w + x;
-      const gx =
-        -lum[idx - w - 1] +
-        lum[idx - w + 1] -
-        2 * lum[idx - 1] +
-        2 * lum[idx + 1] -
-        lum[idx + w - 1] +
-        lum[idx + w + 1];
-      const gy =
-        -lum[idx - w - 1] -
-        2 * lum[idx - w] -
-        lum[idx - w + 1] +
-        lum[idx + w - 1] +
-        2 * lum[idx + w] +
-        lum[idx + w + 1];
-      edge[idx] = Math.min(255, Math.sqrt(gx * gx + gy * gy) * 0.28);
+  const samplePixel = (x: number, y: number) => {
+    const ix = Math.max(0, Math.min(w - 1, x));
+    const iy = Math.max(0, Math.min(h - 1, y));
+    const alpha = data[(iy * w + ix) * 4 + 3];
+    totalSamples += 1;
+    if (alpha < 30) {
+      transparentSamples += 1;
     }
+  };
+
+  const stepX = Math.max(1, Math.floor(w / 32));
+  for (let x = 0; x < w; x += stepX) {
+    samplePixel(x, 0);
+    samplePixel(x, Math.min(h - 1, 2));
   }
 
-  const clusters = buildBorderClusters(data, w, h);
-  if (clusters.length === 0) return src;
-
-  const dominantCluster = clusters[0];
-  const dominantIsSkinLike = isLikelySkin(
-    dominantCluster.r,
-    dominantCluster.g,
-    dominantCluster.b
-  );
-
-  // Measure background spread on border to tune tolerance for studio vs softly shaded wall
-  let borderSpreadSum = 0;
-  let borderSamples = 0;
-  for (let x = 0; x < w; x += Math.max(2, Math.floor(w / 40))) {
-    const p = x * 4;
-    borderSpreadSum += minClusterDistance(data[p], data[p + 1], data[p + 2], clusters).dist;
-    borderSamples += 1;
+  const stepY = Math.max(1, Math.floor(h / 24));
+  for (let y = 0; y < h; y += stepY) {
+    samplePixel(0, y);
+    samplePixel(w - 1, y);
   }
-  const avgBorderSpread = borderSamples > 0 ? borderSpreadSum / borderSamples : 6;
-  const baseThreshold = Math.min(42, Math.max(24, 22 + avgBorderSpread * 1.1));
-  const maxDriftThreshold = baseThreshold + 12;
 
-  // Mask: 0 = foreground, 1 = background
-  const bgMask = new Uint8Array(total);
-  const visited = new Uint8Array(total);
+  // Also explicitly check top corners
+  samplePixel(0, 0);
+  samplePixel(w - 1, 0);
+  samplePixel(1, 1);
+  samplePixel(w - 2, 1);
+
+  return totalSamples > 0 && transparentSamples / totalSamples >= 0.12;
+}
+
+/**
+ * Flood-fills background reachable from top/left/right borders and bottom corners.
+ * Any interior pocket completely surrounded by the person's silhouette is restored
+ * to full opacity so badges, white collars, glasses, or skin highlights are never erased.
+ */
+function fillEnclosedAlphaHoles(alpha: Uint8ClampedArray, w: number, h: number): void {
+  const total = w * h;
+  const reachableBg = new Uint8Array(total);
   const queue = new Int32Array(total);
   let head = 0;
   let tail = 0;
 
-  const trySeed = (x: number, y: number) => {
+  const seed = (x: number, y: number) => {
+    if (x < 0 || x >= w || y < 0 || y >= h) return;
     const idx = y * w + x;
-    if (visited[idx]) return;
-    const p = idx * 4;
-    const r = data[p];
-    const g = data[p + 1];
-    const b = data[p + 2];
-    const { dist } = minClusterDistance(r, g, b, clusters);
-    if (dist <= baseThreshold) {
-      visited[idx] = 1;
-      bgMask[idx] = 1;
+    if (reachableBg[idx]) return;
+    if (alpha[idx] < 120) {
+      reachableBg[idx] = 1;
       queue[tail++] = idx;
     }
   };
 
   for (let x = 0; x < w; x += 1) {
-    trySeed(x, 0);
+    seed(x, 0);
   }
-  const sideBottomLimit = Math.floor(h * 0.85);
-  for (let y = 0; y < sideBottomLimit; y += 1) {
-    trySeed(0, y);
-    trySeed(w - 1, y);
+  for (let y = 0; y < h; y += 1) {
+    seed(0, y);
+    seed(w - 1, y);
+  }
+  // Seed only bottom-left and bottom-right corners (never middle torso edge)
+  for (let x = 0; x < Math.min(w, Math.round(w * 0.12)); x += 1) {
+    seed(x, h - 1);
+    seed(w - 1 - x, h - 1);
   }
 
   const dx = [1, -1, 0, 0];
@@ -242,215 +178,262 @@ export async function removePortraitBackground(src: string): Promise<string> {
     const cur = queue[head++];
     const cx = cur % w;
     const cy = (cur - cx) / w;
-    const cp = cur * 4;
-    const cr = data[cp];
-    const cg = data[cp + 1];
-    const cb = data[cp + 2];
-
-    for (let dir = 0; dir < 4; dir += 1) {
-      const nx = cx + dx[dir];
-      const ny = cy + dy[dir];
+    for (let d = 0; d < 4; d += 1) {
+      const nx = cx + dx[d];
+      const ny = cy + dy[d];
       if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
       const nIdx = ny * w + nx;
-      if (visited[nIdx]) continue;
-
-      const np = nIdx * 4;
-      const nr = data[np];
-      const ng = data[np + 1];
-      const nb = data[np + 2];
-
-      // Guard: Never erase skin, dark hair/clothes inside the portrait subject
-      if (isLikelySkin(nr, ng, nb) && ny > h * 0.18 && nx > w * 0.22 && nx < w * 0.78) {
-        continue;
-      }
-
-      visited[nIdx] = 1;
-      const { dist: clusterDist } = minClusterDistance(nr, ng, nb, clusters);
-      const stepDist = Math.sqrt(colorDistSq(cr, cg, cb, nr, ng, nb) / 9);
-      const edgeVal = edge[nIdx];
-      const skinGuard = !dominantIsSkinLike && isLikelySkin(nr, ng, nb);
-
-      const allowedPalette = skinGuard
-        ? baseThreshold * 0.35
-        : edgeVal > 30
-          ? baseThreshold * 0.55
-          : baseThreshold * 0.9;
-
-      const matchesPalette = clusterDist <= allowedPalette;
-      const smoothGradientStep =
-        !skinGuard &&
-        stepDist <= 8 &&
-        edgeVal < 15 &&
-        clusterDist <= maxDriftThreshold;
-
-      if (matchesPalette || smoothGradientStep) {
-        bgMask[nIdx] = 1;
+      if (reachableBg[nIdx]) continue;
+      if (alpha[nIdx] < 120) {
+        reachableBg[nIdx] = 1;
         queue[tail++] = nIdx;
       }
     }
   }
 
-  // Pass 3: 3x3 morphological cleanup to remove 1px noise
-  const smoothBg = new Uint8Array(bgMask);
-  for (let y = 1; y < h - 1; y += 1) {
-    for (let x = 1; x < w - 1; x += 1) {
-      const idx = y * w + x;
-      let bgNeighbors = 0;
-      for (let oy = -1; oy <= 1; oy += 1) {
-        for (let ox = -1; ox <= 1; ox += 1) {
-          if (ox === 0 && oy === 0) continue;
-          if (bgMask[(y + oy) * w + (x + ox)]) bgNeighbors += 1;
+  for (let i = 0; i < total; i += 1) {
+    if (!reachableBg[i] && alpha[i] < 255) {
+      alpha[i] = 255;
+    } else if (reachableBg[i] && alpha[i] <= 10) {
+      // Remove invisible faint background veil for cleaner edge & smaller file
+      alpha[i] = 0;
+    }
+  }
+}
+
+function canvasToBlob(canvas: HTMLCanvasElement, type = 'image/png', quality?: number): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error('Gagal mengonversi gambar canvas.'));
+      },
+      type,
+      quality
+    );
+  });
+}
+
+function parseRgbaDimensions(mimeType: string, fallbackW: number, fallbackH: number): { w: number; h: number } {
+  const widthMatch = /width=(\d+)/i.exec(mimeType);
+  const heightMatch = /height=(\d+)/i.exec(mimeType);
+  const w = widthMatch ? parseInt(widthMatch[1], 10) : fallbackW;
+  const h = heightMatch ? parseInt(heightMatch[1], 10) : fallbackH;
+  return {
+    w: Number.isFinite(w) && w > 0 ? w : fallbackW,
+    h: Number.isFinite(h) && h > 0 ? h : fallbackH,
+  };
+}
+
+/**
+ * Encodes a transparent canvas cleanly so it always preserves its alpha channel
+ * while staying within Firestore's safe per-document string budget.
+ */
+export function encodeTransparentCanvas(
+  sourceCanvas: HTMLCanvasElement,
+  maxChars: number = MAX_FIRESTORE_SAFE_DATAURL_CHARS
+): string {
+  const pngFull = sourceCanvas.toDataURL('image/png');
+  if (pngFull.length <= maxChars) {
+    return pngFull;
+  }
+
+  // Try transparent WebP (full 8-bit alpha channel, ~4-6x smaller than PNG)
+  for (const quality of [0.92, 0.85, 0.78]) {
+    const webp = sourceCanvas.toDataURL('image/webp', quality);
+    if (webp.startsWith('data:image/webp') && webp.length <= maxChars) {
+      return webp;
+    }
+  }
+
+  // Step down dimensions proportionally preserving aspect & alpha
+  const scales = [0.78, 0.64, 0.52, 0.42];
+  for (const scale of scales) {
+    const w = Math.max(120, Math.round(sourceCanvas.width * scale));
+    const h = Math.max(120, Math.round(sourceCanvas.height * scale));
+    const scaledCanvas = document.createElement('canvas');
+    scaledCanvas.width = w;
+    scaledCanvas.height = h;
+    const ctx = scaledCanvas.getContext('2d');
+    if (!ctx) continue;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(sourceCanvas, 0, 0, w, h);
+
+    const webp = scaledCanvas.toDataURL('image/webp', 0.86);
+    if (webp.startsWith('data:image/webp') && webp.length <= maxChars) {
+      return webp;
+    }
+    const png = scaledCanvas.toDataURL('image/png');
+    if (png.length <= maxChars) {
+      return png;
+    }
+  }
+
+  const fallbackWebp = sourceCanvas.toDataURL('image/webp', 0.75);
+  return fallbackWebp.startsWith('data:image/webp') ? fallbackWebp : pngFull;
+}
+
+export async function processUploadedPortraitPhoto(
+  source: File | string,
+  onProgressLabel?: (label: string) => void
+): Promise<PortraitRemovalResult> {
+  onProgressLabel?.('Membaca foto...');
+  const { canvas: origCanvas, ctx: origCtx, fallbackDataUrl } = await decodeToNormalizedCanvas(
+    source,
+    MAX_INFERENCE_DIM
+  );
+
+  const w = origCanvas.width;
+  const h = origCanvas.height;
+  const origImageData = origCtx.getImageData(0, 0, w, h);
+  const origPixels = origImageData.data;
+
+  // If the uploaded PNG/WEBP already has a transparent background, keep it intact!
+  if (hasTransparentBorder(origPixels, w, h)) {
+    const encoded = encodeTransparentCanvas(origCanvas);
+    return {
+      dataUrl: encoded,
+      backgroundRemoved: false,
+      alreadyTransparent: true,
+      fallbackUsed: false,
+    };
+  }
+
+  try {
+    onProgressLabel?.('Memproses penghapusan background otomatis...');
+    const inputBlob = await canvasToBlob(origCanvas, 'image/png');
+
+    const rgbaBlob = await removeBackground(inputBlob, {
+      model: 'isnet_quint8',
+      device: 'cpu',
+      proxyToWorker: false,
+      output: {
+        format: 'image/x-rgba8',
+      },
+      progress: (key: string) => {
+        if (key.startsWith('fetch:')) {
+          onProgressLabel?.('Menyiapkan pemroses foto...');
+        } else if (key.startsWith('compute:')) {
+          onProgressLabel?.('Menghapus background foto...');
+        }
+      },
+    });
+
+    const maskDims = parseRgbaDimensions(rgbaBlob.type, w, h);
+    const maskBytes = new Uint8ClampedArray(await rgbaBlob.arrayBuffer());
+    const total = w * h;
+
+    // Extract alpha channel at exact origCanvas dimensions
+    const alphaChannel = new Uint8ClampedArray(total);
+    if (maskDims.w === w && maskDims.h === h && maskBytes.length >= total * 4) {
+      for (let i = 0; i < total; i += 1) {
+        alphaChannel[i] = maskBytes[i * 4 + 3];
+      }
+    } else {
+      // Safe bilinear resize if dimensions differ
+      const maskCanvas = document.createElement('canvas');
+      maskCanvas.width = maskDims.w;
+      maskCanvas.height = maskDims.h;
+      const maskCtx = maskCanvas.getContext('2d');
+      if (maskCtx && maskBytes.length >= maskDims.w * maskDims.h * 4) {
+        const maskImgData = new ImageData(maskBytes, maskDims.w, maskDims.h);
+        maskCtx.putImageData(maskImgData, 0, 0);
+        const scaledMaskCanvas = document.createElement('canvas');
+        scaledMaskCanvas.width = w;
+        scaledMaskCanvas.height = h;
+        const scaledCtx = scaledMaskCanvas.getContext('2d');
+        if (scaledCtx) {
+          scaledCtx.drawImage(maskCanvas, 0, 0, w, h);
+          const scaledData = scaledCtx.getImageData(0, 0, w, h).data;
+          for (let i = 0; i < total; i += 1) {
+            alphaChannel[i] = scaledData[i * 4 + 3];
+          }
         }
       }
-      if (bgMask[idx] && bgNeighbors <= 2) {
-        smoothBg[idx] = 0;
-      } else if (!bgMask[idx] && bgNeighbors >= 6) {
-        smoothBg[idx] = 1;
+    }
+
+    fillEnclosedAlphaHoles(alphaChannel, w, h);
+
+    // Safety check: ensure subject is genuinely preserved (at least 3% opaque area)
+    let foregroundPixels = 0;
+    for (let i = 0; i < total; i += 1) {
+      if (alphaChannel[i] >= 128) foregroundPixels += 1;
+    }
+    if (foregroundPixels / Math.max(1, total) < 0.03) {
+      return {
+        dataUrl: encodeTransparentCanvas(origCanvas),
+        backgroundRemoved: false,
+        alreadyTransparent: false,
+        fallbackUsed: true,
+      };
+    }
+
+    // Apply ONLY alpha mask onto exact original RGB pixels (zero color alteration, zero crop)
+    for (let i = 0; i < total; i += 1) {
+      const p = i * 4;
+      const a = alphaChannel[i];
+      origPixels[p + 3] = a;
+      if (a === 0) {
+        origPixels[p] = 0;
+        origPixels[p + 1] = 0;
+        origPixels[p + 2] = 0;
       }
     }
+
+    origCtx.putImageData(origImageData, 0, 0);
+    onProgressLabel?.('Menyimpan hasil foto transparan...');
+    const outputDataUrl = encodeTransparentCanvas(origCanvas);
+
+    return {
+      dataUrl: outputDataUrl,
+      backgroundRemoved: true,
+      alreadyTransparent: false,
+      fallbackUsed: false,
+    };
+  } catch {
+    // Graceful fallback: never corrupt or block the user's photo if WASM/CDN fails
+    return {
+      dataUrl: fallbackDataUrl,
+      backgroundRemoved: false,
+      alreadyTransparent: false,
+      fallbackUsed: true,
+    };
   }
+}
 
-  // Pass 4: Compute distance to background (0, 1, 2, 3) for smooth feathered alpha + spill removal
-  const fgDist = new Uint8Array(total);
-  for (let i = 0; i < total; i += 1) {
-    fgDist[i] = smoothBg[i] ? 0 : 3;
-  }
-  for (let y = 1; y < h - 1; y += 1) {
-    for (let x = 1; x < w - 1; x += 1) {
-      const idx = y * w + x;
-      if (smoothBg[idx]) continue;
-      if (
-        smoothBg[idx - 1] ||
-        smoothBg[idx + 1] ||
-        smoothBg[idx - w] ||
-        smoothBg[idx + w]
-      ) {
-        fgDist[idx] = 1;
-      } else if (
-        smoothBg[idx - w - 1] ||
-        smoothBg[idx - w + 1] ||
-        smoothBg[idx + w - 1] ||
-        smoothBg[idx + w + 1]
-      ) {
-        fgDist[idx] = 2;
-      }
-    }
-  }
-  for (let y = 1; y < h - 1; y += 1) {
-    for (let x = 1; x < w - 1; x += 1) {
-      const idx = y * w + x;
-      if (fgDist[idx] === 3) {
-        if (
-          fgDist[idx - 1] === 1 ||
-          fgDist[idx + 1] === 1 ||
-          fgDist[idx - w] === 1 ||
-          fgDist[idx + w] === 1
-        ) {
-          fgDist[idx] = 2;
-        }
-      }
-    }
-  }
-
-  // Apply alpha & color decontamination on border pixels
-  for (let i = 0; i < total; i += 1) {
-    const p = i * 4;
-    const d = fgDist[i];
-    if (d === 0) {
-      data[p + 3] = 0;
-    } else if (d === 1) {
-      const alphaNorm = 0.42;
-      data[p] = Math.max(
-        0,
-        Math.min(255, Math.round((data[p] - (1 - alphaNorm) * dominantCluster.r) / alphaNorm))
-      );
-      data[p + 1] = Math.max(
-        0,
-        Math.min(255, Math.round((data[p + 1] - (1 - alphaNorm) * dominantCluster.g) / alphaNorm))
-      );
-      data[p + 2] = Math.max(
-        0,
-        Math.min(255, Math.round((data[p + 2] - (1 - alphaNorm) * dominantCluster.b) / alphaNorm))
-      );
-      data[p + 3] = 128;
-    } else if (d === 2) {
-      const alphaNorm = 0.85;
-      data[p] = Math.max(
-        0,
-        Math.min(255, Math.round((data[p] - (1 - alphaNorm) * dominantCluster.r) / alphaNorm))
-      );
-      data[p + 1] = Math.max(
-        0,
-        Math.min(255, Math.round((data[p + 1] - (1 - alphaNorm) * dominantCluster.g) / alphaNorm))
-      );
-      data[p + 2] = Math.max(
-        0,
-        Math.min(255, Math.round((data[p + 2] - (1 - alphaNorm) * dominantCluster.b) / alphaNorm))
-      );
-      data[p + 3] = 228;
-    }
-  }
-
-  ctx.putImageData(imageData, 0, 0);
-
-  // Pass 5: Smart trim of empty background margins around subject
-  let minX = w;
-  let minY = h;
-  let maxX = -1;
-  let maxY = -1;
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      if (data[(y * w + x) * 4 + 3] > 32) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-  }
-
-  if (maxX <= minX || maxY <= minY) {
-    return src;
-  }
-
-  const padX = Math.round((maxX - minX) * 0.04);
-  const padTop = Math.round((maxY - minY) * 0.02);
-  const cropX = Math.max(0, minX - padX);
-  const cropY = Math.max(0, minY - padTop);
-  const cropW = Math.min(w - cropX, maxX - cropX + 1 + padX);
-  const cropH = Math.min(h - cropY, maxY - cropY + 1);
-
-  const outCanvas = document.createElement('canvas');
-  outCanvas.width = cropW;
-  outCanvas.height = cropH;
-  const outCtx = outCanvas.getContext('2d');
-  if (!outCtx) return canvas.toDataURL('image/png');
-
-  outCtx.drawImage(canvas, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
-  return outCanvas.toDataURL('image/png');
+export async function removePortraitBackground(src: string): Promise<string> {
+  const result = await processUploadedPortraitPhoto(src);
+  return result.dataUrl;
 }
 
 export async function getProcessedKtaPortrait(foto?: string): Promise<string | undefined> {
   if (!foto) return undefined;
-  if (!isJpegImageSource(foto)) {
-    return foto;
-  }
 
   const cached = portraitCutoutCache.get(foto);
   if (cached) return cached;
 
   let pending = portraitPendingCache.get(foto);
   if (!pending) {
-    pending = removePortraitBackground(foto)
-      .then((result) => {
-        portraitCutoutCache.set(foto, result);
+    pending = (async () => {
+      try {
+        const { canvas, ctx } = await decodeToNormalizedCanvas(foto, 640);
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        if (hasTransparentBorder(imgData.data, canvas.width, canvas.height)) {
+          // Photo already has clean transparent background — use original unmodified!
+          portraitCutoutCache.set(foto, foto);
+          portraitPendingCache.delete(foto);
+          return foto;
+        }
+        const processed = await removePortraitBackground(foto);
+        portraitCutoutCache.set(foto, processed);
         portraitPendingCache.delete(foto);
-        return result;
-      })
-      .catch(() => {
+        return processed;
+      } catch {
         portraitPendingCache.delete(foto);
         return foto;
-      });
+      }
+    })();
     portraitPendingCache.set(foto, pending);
   }
 

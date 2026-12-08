@@ -240,13 +240,13 @@ async function renderKtaCanvas(
     ctx.stroke();
 
     ctx.fillStyle = '#73061F';
-    ctx.font = `800 ${Math.round(24 * S)}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.font = `800 ${Math.round(24 * S)}px "Montserrat", "Exo 2", "Codec Pro", system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(getInitials(options.nama), centerX, centerY);
 
     ctx.fillStyle = 'rgba(115, 6, 31, 0.85)';
-    ctx.font = `600 ${Math.round(10.5 * S)}px "DM Sans", system-ui, sans-serif`;
+    ctx.font = `600 ${Math.round(10.5 * S)}px "Montserrat", "Exo 2", "Codec Pro", system-ui, sans-serif`;
     const fallbackLines = wrapTextLines(
       ctx,
       options.gugusDepan || 'Gerakan Pramuka',
@@ -301,7 +301,7 @@ async function renderKtaCanvas(
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#991B1B';
-    ctx.font = `800 italic ${Math.round(11 * S)}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.font = `800 italic ${Math.round(11 * S)}px "Montserrat", "Exo 2", "Codec Pro", system-ui, sans-serif`;
     ctx.fillText('SIPRAMYA', padX + 6 * S, padTop + 8 * S);
   }
 
@@ -314,7 +314,7 @@ async function renderKtaCanvas(
     ctx.fillStyle = '#059669';
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = `700 ${Math.round(9 * S)}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.font = `700 ${Math.round(9 * S)}px "Montserrat", "Exo 2", "Codec Pro", system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('VALID', badgeX + badgeW / 2, badgeY + badgeH / 2 + 0.5 * S);
@@ -347,7 +347,7 @@ async function renderKtaCanvas(
   ctx.textBaseline = 'alphabetic';
 
   ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
-  ctx.font = `500 ${Math.round(10.5 * S)}px "DM Sans", system-ui, sans-serif`;
+  ctx.font = `500 ${Math.round(10.5 * S)}px "Montserrat", "Exo 2", "Codec Pro", system-ui, sans-serif`;
   const orgLines = wrapTextLines(ctx, bottomOrgText, textMaxW, 2);
   const orgLineHeight = 14 * S;
   for (let i = orgLines.length - 1; i >= 0; i -= 1) {
@@ -359,7 +359,7 @@ async function renderKtaCanvas(
   if (trimmedJabatan) {
     cursorY -= 3 * S;
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = `600 ${Math.round(12 * S)}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.font = `600 ${Math.round(12 * S)}px "Montserrat", "Exo 2", "Codec Pro", system-ui, sans-serif`;
     const jabatanLines = wrapTextLines(ctx, trimmedJabatan, textMaxW, 2);
     const jabatanLineHeight = 15.5 * S;
     for (let i = jabatanLines.length - 1; i >= 0; i -= 1) {
@@ -371,13 +371,13 @@ async function renderKtaCanvas(
 
   // NTA
   ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
-  ctx.font = `500 ${Math.round(11.5 * S)}px "JetBrains Mono", ui-monospace, monospace`;
+  ctx.font = `500 ${Math.round(11.5 * S)}px "Montserrat", "Exo 2", "Codec Pro", system-ui, sans-serif`;
   ctx.fillText(truncateText(ctx, options.nta || '-', textMaxW), footerPadX, cursorY);
   cursorY -= 19 * S;
 
   // Name (Uppercase Bold, 1-3 lines)
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `800 ${Math.round(15.5 * S)}px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.font = `800 ${Math.round(15.5 * S)}px "Montserrat", "Exo 2", "Codec Pro", system-ui, sans-serif`;
   const nameLines = wrapTextLines(ctx, options.nama.toUpperCase(), textMaxW, 3);
   const nameLineHeight = 18 * S;
   for (let i = nameLines.length - 1; i >= 0; i -= 1) {

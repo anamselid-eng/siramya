@@ -21,7 +21,22 @@ import { AuthSession, LoginView } from './components/views/LoginView';
 import { OrganisasiView } from './components/views/OrganisasiView';
 import { PengembanganView } from './components/views/PengembanganView';
 import { useSipramukaStore } from './store/useSipramukaStore';
-import { AccountType, CheckInResult, MenuId, SubmenuId, UserPermissions } from './types/sipramuka';
+import {
+  AccountType,
+  CheckInResult,
+  ManagedMenuId,
+  MenuId,
+  SubmenuId,
+  UserPermissions,
+} from './types/sipramuka';
+import {
+  ACCOUNT_TYPE_LABELS,
+  areMenuListsEqual,
+  canAccessMenu,
+  getDefaultRouteForUser,
+  normalizeAccountType,
+  resolveAllowedMenus,
+} from './utils/accessControl';
 import { findKtaProfileByCode, parseQrCodePayload } from './utils/ktaQrUtils';
 
 export default function App() {
@@ -60,6 +75,9 @@ export default function App() {
     deleteInventaris,
     addKategori,
     deleteKategori,
+    addPeminjamanInventaris,
+    updatePeminjamanInventaris,
+    deletePeminjamanInventaris,
     addAgenda,
     updateAgenda,
     deleteAgenda,
@@ -167,14 +185,18 @@ export default function App() {
   // Handle ?checkin= deep link once authenticated and Firestore data is ready
   useEffect(() => {
     if (!authSession || isInitialLoading || !pendingCheckInLinkCode) return;
-    setActiveMenu('agenda');
-    setActiveSubmenu('cek-in-qr');
-    setExpandedMenus((prev) => ({ ...prev, agenda: true }));
-    const result = checkInByTicketCode(pendingCheckInLinkCode);
-    setInitialCheckInResult(result);
-    openKtaPopup(result.nta || pendingCheckInLinkCode, result.waktu);
+    if (canAccessMenu(authSession.accountType, authSession.allowedMenus, 'agenda', 'cek-in-qr')) {
+      setActiveMenu('agenda');
+      setActiveSubmenu('cek-in-qr');
+      setExpandedMenus((prev) => ({ ...prev, agenda: true }));
+      const result = checkInByTicketCode(pendingCheckInLinkCode);
+      setInitialCheckInResult(result);
+      openKtaPopup(result.nta || pendingCheckInLinkCode, result.waktu);
+    } else {
+      addToast('Menu Agenda tidak tersedia untuk hak akses akun Anda.', 'error');
+    }
     setPendingCheckInLinkCode(null);
-  }, [authSession, isInitialLoading, pendingCheckInLinkCode, checkInByTicketCode, openKtaPopup]);
+  }, [authSession, isInitialLoading, pendingCheckInLinkCode, checkInByTicketCode, openKtaPopup, addToast]);
 
   useEffect(() => {
     const mode = data.pengaturanAgenda.themeMode === 'light' ? 'light' : 'dark';
@@ -207,6 +229,13 @@ export default function App() {
   };
 
   const handleNavigate = (menuId: MenuId, submenuId: SubmenuId) => {
+    if (
+      authSession &&
+      !canAccessMenu(authSession.accountType, authSession.allowedMenus, menuId, submenuId)
+    ) {
+      addToast('Akses ditolak: menu tersebut tidak tersedia untuk akun Anda.', 'error');
+      return;
+    }
     setActiveMenu(menuId);
     setActiveSubmenu(submenuId);
     setExpandedMenus((prev) => ({ ...prev, [menuId]: true }));
@@ -257,6 +286,7 @@ export default function App() {
             role: string;
             accountType?: AccountType;
             permissions?: UserPermissions;
+            allowedMenus?: ManagedMenuId[];
             isEnvAdmin?: boolean;
           };
           error?: string;
@@ -266,8 +296,7 @@ export default function App() {
           return { ok: false, error: json.error || 'Gagal memperbarui akun.' };
         }
 
-        const resolvedAccountType: AccountType =
-          json.user.accountType === 'pengelola_data' ? 'pengelola_data' : 'admin_utama';
+        const resolvedAccountType = normalizeAccountType(json.user.accountType);
         const resolvedPermissions: UserPermissions =
           resolvedAccountType === 'admin_utama'
             ? { canCreate: true, canEdit: true, canDelete: true }
@@ -276,6 +305,7 @@ export default function App() {
                 canEdit: Boolean(json.user.permissions?.canEdit),
                 canDelete: Boolean(json.user.permissions?.canDelete),
               };
+        const resolvedMenus = resolveAllowedMenus(resolvedAccountType, json.user.allowedMenus);
 
         setAuthSession({
           id: json.user.id,
@@ -285,6 +315,7 @@ export default function App() {
           role: json.user.role,
           accountType: resolvedAccountType,
           permissions: resolvedPermissions,
+          allowedMenus: resolvedMenus,
           isEnvAdmin: json.user.isEnvAdmin,
         });
         return { ok: true };
@@ -321,12 +352,12 @@ export default function App() {
             role: string;
             accountType?: AccountType;
             permissions?: UserPermissions;
+            allowedMenus?: ManagedMenuId[];
             isEnvAdmin?: boolean;
           };
         };
         if (cancelled || !json.authenticated || !json.user) return;
-        const nextType: AccountType =
-          json.user.accountType === 'pengelola_data' ? 'pengelola_data' : 'admin_utama';
+        const nextType = normalizeAccountType(json.user.accountType);
         const nextPerms: UserPermissions =
           nextType === 'admin_utama'
             ? { canCreate: true, canEdit: true, canDelete: true }
@@ -335,6 +366,7 @@ export default function App() {
                 canEdit: Boolean(json.user.permissions?.canEdit),
                 canDelete: Boolean(json.user.permissions?.canDelete),
               };
+        const nextMenus = resolveAllowedMenus(nextType, json.user.allowedMenus);
         setAuthSession((prev) => {
           if (!prev) return prev;
           const unchanged =
@@ -344,7 +376,8 @@ export default function App() {
             prev.accountType === nextType &&
             prev.permissions.canCreate === nextPerms.canCreate &&
             prev.permissions.canEdit === nextPerms.canEdit &&
-            prev.permissions.canDelete === nextPerms.canDelete;
+            prev.permissions.canDelete === nextPerms.canDelete &&
+            areMenuListsEqual(prev.allowedMenus, nextMenus);
           if (unchanged) return prev;
           return {
             ...prev,
@@ -354,6 +387,7 @@ export default function App() {
             role: json.user!.role,
             accountType: nextType,
             permissions: nextPerms,
+            allowedMenus: nextMenus,
           };
         });
       } catch {
@@ -369,9 +403,20 @@ export default function App() {
     };
   }, [authSession?.token, activeMenu, activeSubmenu, addToast]);
 
-  const isAdminUtama = authSession?.accountType !== 'pengelola_data';
+  // Redirect automatically whenever active route is not permitted for the signed-in role
+  useEffect(() => {
+    if (!authSession) return;
+    if (!canAccessMenu(authSession.accountType, authSession.allowedMenus, activeMenu, activeSubmenu)) {
+      const fallback = getDefaultRouteForUser(authSession.accountType, authSession.allowedMenus);
+      setActiveMenu(fallback.menuId);
+      setActiveSubmenu(fallback.submenuId);
+      setExpandedMenus((prev) => ({ ...prev, [fallback.menuId]: true }));
+    }
+  }, [authSession, activeMenu, activeSubmenu]);
+
+  const isAdminUtama = authSession?.accountType === 'admin_utama';
   const activePermissions: UserPermissions = useMemo(() => {
-    if (!authSession || authSession.accountType !== 'pengelola_data') {
+    if (!authSession || authSession.accountType === 'admin_utama') {
       return { canCreate: true, canEdit: true, canDelete: true };
     }
     return {
@@ -383,9 +428,12 @@ export default function App() {
 
   const denyPermission = useCallback(
     (actionLabel: string) => {
-      addToast(`Akses dibatasi: akun Pengelola Data tidak diizinkan untuk ${actionLabel}.`, 'error');
+      const roleLabel =
+        authSession?.role ||
+        ACCOUNT_TYPE_LABELS[authSession?.accountType ?? 'pengelola_administrasi'];
+      addToast(`Akses dibatasi: akun ${roleLabel} tidak diizinkan untuk ${actionLabel}.`, 'error');
     },
-    [addToast]
+    [authSession, addToast]
   );
 
   const guardedAddPengurus = useCallback(
@@ -716,6 +764,33 @@ export default function App() {
     },
     [activePermissions.canDelete, deleteKategori, denyPermission]
   );
+  const guardedAddPeminjamanInventaris = useCallback(
+    (payload: Parameters<typeof addPeminjamanInventaris>[0]) => {
+      if (!activePermissions.canCreate) {
+        return denyPermission('mencatat peminjaman barang inventaris');
+      }
+      addPeminjamanInventaris(payload);
+    },
+    [activePermissions.canCreate, addPeminjamanInventaris, denyPermission]
+  );
+  const guardedUpdatePeminjamanInventaris = useCallback(
+    (id: number, updates: Parameters<typeof updatePeminjamanInventaris>[1]) => {
+      if (!activePermissions.canEdit) {
+        return denyPermission('mengubah catatan peminjaman barang');
+      }
+      updatePeminjamanInventaris(id, updates);
+    },
+    [activePermissions.canEdit, updatePeminjamanInventaris, denyPermission]
+  );
+  const guardedDeletePeminjamanInventaris = useCallback(
+    (id: number) => {
+      if (!activePermissions.canDelete) {
+        return denyPermission('menghapus catatan peminjaman barang');
+      }
+      deletePeminjamanInventaris(id);
+    },
+    [activePermissions.canDelete, deletePeminjamanInventaris, denyPermission]
+  );
 
   const guardedAddAgenda = useCallback(
     (payload: Parameters<typeof addAgenda>[0]) => {
@@ -822,7 +897,14 @@ export default function App() {
           themeMode={data.pengaturanAgenda.themeMode === 'light' ? 'light' : 'dark'}
           onToggleTheme={(mode) => updatePengaturan({ themeMode: mode })}
           onAuthenticated={(session) => {
+            const defaultRoute = getDefaultRouteForUser(session.accountType, session.allowedMenus);
             setAuthSession(session);
+            setActiveMenu(defaultRoute.menuId);
+            setActiveSubmenu(defaultRoute.submenuId);
+            setExpandedMenus((prev) => ({
+              ...prev,
+              [defaultRoute.menuId]: true,
+            }));
             addToast(`Selamat datang, ${session.username}!`, 'success');
           }}
         />
@@ -838,6 +920,13 @@ export default function App() {
       </>
     );
   }
+
+  const canRenderCurrentRoute = canAccessMenu(
+    authSession.accountType,
+    authSession.allowedMenus,
+    activeMenu,
+    activeSubmenu
+  );
 
   return (
     <div className="relative flex h-screen overflow-hidden app-glass-canvas text-[#F8EEF1]">
@@ -860,6 +949,7 @@ export default function App() {
         adminName={authSession.username || data.pengaturanAgenda.namaAdmin}
         adminRole={authSession.role || data.pengaturanAgenda.jabatanAdmin}
         accountType={authSession.accountType}
+        allowedMenus={authSession.allowedMenus}
         onToggleSection={handleToggleSection}
         onNavigate={handleNavigate}
         onOpenSearch={() => setIsSearchOpen(true)}
@@ -874,6 +964,8 @@ export default function App() {
           activeSubmenu={activeSubmenu}
           data={data}
           isSyncing={isSyncing}
+          accountType={authSession.accountType}
+          allowedMenus={authSession.allowedMenus}
           onToggleSidebar={handleToggleSidebar}
           onSync={() => syncWithGasEndpoint()}
           onNavigate={handleNavigate}
@@ -882,7 +974,7 @@ export default function App() {
 
         <main className="flex-1 overflow-y-auto p-4 sm:p-6">
           <div className="max-w-[1280px] mx-auto">
-            {activeMenu === 'dashboard' && (
+            {canRenderCurrentRoute && activeMenu === 'dashboard' && (
               <DashboardView
                 activeSubmenu={activeSubmenu}
                 data={data}
@@ -891,24 +983,26 @@ export default function App() {
               />
             )}
 
-            {((activeMenu === 'organisasi' && activeSubmenu === 'pembina') ||
-              activeMenu === 'kepengurusan') && (
-              <KepengurusanView
-                activeSubmenu={activeSubmenu}
-                data={data}
-                permissions={activePermissions}
-                onAddPengurus={guardedAddPengurus}
-                onUpdatePengurus={guardedUpdatePengurus}
-                onDeletePengurus={guardedDeletePengurus}
-                onAddPembina={guardedAddPembina}
-                onUpdatePembina={guardedUpdatePembina}
-                onDeletePembina={guardedDeletePembina}
-                onPreviewQrScan={(nta) => openKtaPopup(nta)}
-                onNotify={addToast}
-              />
-            )}
+            {canRenderCurrentRoute &&
+              ((activeMenu === 'organisasi' && activeSubmenu === 'pembina') ||
+                activeMenu === 'kepengurusan') && (
+                <KepengurusanView
+                  activeSubmenu={activeSubmenu}
+                  data={data}
+                  permissions={activePermissions}
+                  onAddPengurus={guardedAddPengurus}
+                  onUpdatePengurus={guardedUpdatePengurus}
+                  onDeletePengurus={guardedDeletePengurus}
+                  onAddPembina={guardedAddPembina}
+                  onUpdatePembina={guardedUpdatePembina}
+                  onDeletePembina={guardedDeletePembina}
+                  onPreviewQrScan={(nta) => openKtaPopup(nta)}
+                  onNotify={addToast}
+                />
+              )}
 
-            {activeMenu === 'organisasi' &&
+            {canRenderCurrentRoute &&
+              activeMenu === 'organisasi' &&
               activeSubmenu !== 'pembina' &&
               activeSubmenu !== 'kelola-anggota' && (
                 <OrganisasiView
@@ -926,36 +1020,38 @@ export default function App() {
                 />
               )}
 
-            {((activeMenu === 'organisasi' && activeSubmenu === 'kelola-anggota') ||
-              activeMenu === 'keanggotaan') && (
-              <KeanggotaanView
-                activeSubmenu={activeSubmenu}
-                data={data}
-                permissions={activePermissions}
-                onAddAnggota={guardedAddAnggota}
-                onUpdateAnggota={guardedUpdateAnggota}
-                onDeleteAnggota={guardedDeleteAnggota}
-                onPreviewQrScan={(nta) => openKtaPopup(nta)}
-                onNotify={addToast}
-              />
-            )}
+            {canRenderCurrentRoute &&
+              ((activeMenu === 'organisasi' && activeSubmenu === 'kelola-anggota') ||
+                activeMenu === 'keanggotaan') && (
+                <KeanggotaanView
+                  activeSubmenu={activeSubmenu}
+                  data={data}
+                  permissions={activePermissions}
+                  onAddAnggota={guardedAddAnggota}
+                  onUpdateAnggota={guardedUpdateAnggota}
+                  onDeleteAnggota={guardedDeleteAnggota}
+                  onPreviewQrScan={(nta) => openKtaPopup(nta)}
+                  onNotify={addToast}
+                />
+              )}
 
-            {(activeMenu === 'pengembangan' || activeMenu === 'karier') && (
-              <PengembanganView
-                activeSubmenu={activeSubmenu}
-                data={data}
-                permissions={activePermissions}
-                onAddDiklat={guardedAddDiklat}
-                onUpdateDiklat={guardedUpdateDiklat}
-                onDeleteDiklat={guardedDeleteDiklat}
-                onAddPartisipan={guardedAddPartisipan}
-                onUpdatePartisipan={guardedUpdatePartisipan}
-                onDeletePartisipan={guardedDeletePartisipan}
-                onNotify={addToast}
-              />
-            )}
+            {canRenderCurrentRoute &&
+              (activeMenu === 'pengembangan' || activeMenu === 'karier') && (
+                <PengembanganView
+                  activeSubmenu={activeSubmenu}
+                  data={data}
+                  permissions={activePermissions}
+                  onAddDiklat={guardedAddDiklat}
+                  onUpdateDiklat={guardedUpdateDiklat}
+                  onDeleteDiklat={guardedDeleteDiklat}
+                  onAddPartisipan={guardedAddPartisipan}
+                  onUpdatePartisipan={guardedUpdatePartisipan}
+                  onDeletePartisipan={guardedDeletePartisipan}
+                  onNotify={addToast}
+                />
+              )}
 
-            {activeMenu === 'administrasi' && (
+            {canRenderCurrentRoute && activeMenu === 'administrasi' && (
               <AdministrasiView
                 activeSubmenu={activeSubmenu}
                 data={data}
@@ -973,7 +1069,7 @@ export default function App() {
               />
             )}
 
-            {activeMenu === 'inventaris' && (
+            {canRenderCurrentRoute && activeMenu === 'inventaris' && (
               <InventarisView
                 activeSubmenu={activeSubmenu}
                 data={data}
@@ -984,10 +1080,13 @@ export default function App() {
                 onDeleteInventaris={guardedDeleteInventaris}
                 onAddKategori={guardedAddKategori}
                 onDeleteKategori={guardedDeleteKategori}
+                onAddPeminjaman={guardedAddPeminjamanInventaris}
+                onUpdatePeminjaman={guardedUpdatePeminjamanInventaris}
+                onDeletePeminjaman={guardedDeletePeminjamanInventaris}
               />
             )}
 
-            {activeMenu === 'agenda' && (
+            {canRenderCurrentRoute && activeMenu === 'agenda' && (
               <AgendaView
                 activeSubmenu={activeSubmenu}
                 data={data}
@@ -1002,6 +1101,7 @@ export default function App() {
                   role: authSession.role,
                   accountType: authSession.accountType,
                   permissions: activePermissions,
+                  allowedMenus: authSession.allowedMenus,
                   isEnvAdmin: authSession.isEnvAdmin,
                 }}
                 permissions={activePermissions}
@@ -1023,7 +1123,7 @@ export default function App() {
               />
             )}
 
-            {activeMenu === 'keuangan' && (
+            {canRenderCurrentRoute && activeMenu === 'keuangan' && (
               <KeuanganView
                 activeSubmenu={activeSubmenu}
                 data={data}
@@ -1047,6 +1147,8 @@ export default function App() {
       <CommandSearchModal
         isOpen={isSearchOpen}
         data={data}
+        accountType={authSession.accountType}
+        allowedMenus={authSession.allowedMenus}
         onClose={() => setIsSearchOpen(false)}
         onNavigate={handleNavigate}
         onOpenHelp={() => setIsHelpOpen(true)}
@@ -1054,6 +1156,8 @@ export default function App() {
 
       <PusatBantuanModal
         isOpen={isHelpOpen}
+        accountType={authSession.accountType}
+        allowedMenus={authSession.allowedMenus}
         onClose={() => setIsHelpOpen(false)}
         onNavigate={handleNavigate}
       />

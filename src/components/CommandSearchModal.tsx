@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Search, X } from 'lucide-react';
 import { MENU_STRUCTURE } from '../data/seedData';
-import { MenuId, SipramukaData, SubmenuId } from '../types/sipramuka';
+import { AccountType, ManagedMenuId, MenuId, SipramukaData, SubmenuId } from '../types/sipramuka';
+import { canAccessMenu, normalizeAccountType } from '../utils/accessControl';
 
 interface CommandSearchModalProps {
   isOpen: boolean;
   data: SipramukaData;
+  accountType?: AccountType;
+  allowedMenus?: ManagedMenuId[];
   onClose: () => void;
   onNavigate: (menuId: MenuId, submenuId: SubmenuId) => void;
   onOpenHelp?: () => void;
@@ -23,6 +26,8 @@ interface SearchHit {
 export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   isOpen,
   data,
+  accountType = 'admin_utama',
+  allowedMenus,
   onClose,
   onNavigate,
   onOpenHelp,
@@ -44,12 +49,15 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   const results = useMemo<SearchHit[]>(() => {
     const q = query.trim().toLowerCase();
     const hits: SearchHit[] = [];
+    const isAdminUtama = normalizeAccountType(accountType) === 'admin_utama';
+    const allow = (menuId: MenuId, submenuId?: SubmenuId) =>
+      canAccessMenu(accountType, allowedMenus, menuId, submenuId);
 
-    if (!q || 'pusat bantuan panduan tutorial cara pakai help'.includes(q)) {
+    if (onOpenHelp && (!q || 'pusat bantuan panduan tutorial cara pakai help'.includes(q))) {
       hits.push({
         id: 'action-help',
         title: 'Pusat Bantuan & Panduan Penggunaan',
-        subtitle: 'Penjelasan langkah demi langkah kelola kepengurusan, keanggotaan & inventaris',
+        subtitle: 'Penjelasan langkah demi langkah pengelolaan menu yang tersedia',
         menuId: 'dashboard',
         submenuId: 'ringkasan',
         isHelpAction: true,
@@ -57,6 +65,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     }
 
     MENU_STRUCTURE.forEach((m) => {
+      if (!allow(m.id)) return;
       m.submenus.forEach((s) => {
         if (!q || s.label.toLowerCase().includes(q) || m.label.toLowerCase().includes(q)) {
           hits.push({
@@ -70,7 +79,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       });
     });
 
-    if (!q || 'pengaturan sistem tema profil akun pengguna'.includes(q)) {
+    if (isAdminUtama && (!q || 'pengaturan sistem tema profil akun pengguna'.includes(q))) {
       hits.push({
         id: 'menu-agenda-pengaturan',
         title: 'Pengaturan',
@@ -183,6 +192,24 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             subtitle: `Inventaris · ${i.kode} · ${i.kondisi}`,
             menuId: 'inventaris',
             submenuId: 'kelola-inventaris',
+          });
+        }
+      });
+
+      data.peminjamanInventaris.forEach((pj) => {
+        if (
+          pj.namaBarang.toLowerCase().includes(q) ||
+          pj.namaPeminjam.toLowerCase().includes(q) ||
+          pj.kodePeminjaman.toLowerCase().includes(q) ||
+          (pj.organisasiPeminjam ?? '').toLowerCase().includes(q) ||
+          pj.keperluan.toLowerCase().includes(q)
+        ) {
+          hits.push({
+            id: `pjm-${pj.id}`,
+            title: `${pj.namaBarang} (${pj.jumlahDipinjam} unit)`,
+            subtitle: `Peminjaman · ${pj.kodePeminjaman} · ${pj.namaPeminjam} · ${pj.status}`,
+            menuId: 'inventaris',
+            submenuId: 'peminjaman-inventaris',
           });
         }
       });
@@ -339,8 +366,10 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       });
     }
 
-    return hits.slice(0, 12);
-  }, [query, data]);
+    return hits
+      .filter((hit) => hit.isHelpAction || allow(hit.menuId, hit.submenuId))
+      .slice(0, 12);
+  }, [query, data, accountType, allowedMenus, onOpenHelp]);
 
   if (!isOpen) return null;
 

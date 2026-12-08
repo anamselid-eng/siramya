@@ -164,7 +164,7 @@ export const KtaInfoPopupModal: React.FC<KtaInfoPopupModalProps> = ({
                     src={profile.foto}
                     alt={profile.nama}
                     referrerPolicy="no-referrer"
-                    className="w-14 h-14 rounded-full object-cover border border-[#4E2231] shrink-0"
+                    className="w-14 h-14 rounded-full object-cover object-top bg-[#2D101B] border border-[#4E2231] shrink-0"
                   />
                 ) : (
                   <div className="w-14 h-14 rounded-full bg-[#2D101B] border border-[#4E2231] flex items-center justify-center text-base font-bold text-rose-200 shrink-0">

@@ -3,7 +3,7 @@
 @theme {
   --font-display: "Montserrat", "Exo 2", "Codec Pro", system-ui, sans-serif;
   --font-sans: "Montserrat", "Exo 2", "Codec Pro", system-ui, sans-serif;
-  --font-mono: "Source Code Pro", "Codec Pro", ui-monospace, monospace;
+  --font-mono: "Montserrat", "Exo 2", "Codec Pro", system-ui, sans-serif;
 }
 
 @layer base {
@@ -30,6 +30,11 @@
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-display);
   }
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .tabular-nums {

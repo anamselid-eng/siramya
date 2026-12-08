@@ -7,6 +7,7 @@ import {
   Eye,
   Flag,
   Layers,
+  Loader2,
   MapPin,
   Pencil,
   Phone,
@@ -33,6 +34,7 @@ import {
   SubmenuId,
   UserPermissions,
 } from '../../types/sipramuka';
+import { processUploadedPortraitPhoto } from '../../utils/removePhotoBackground';
 import { Modal } from '../Modal';
 
 interface OrganisasiViewProps {
@@ -115,10 +117,13 @@ const PasbaraMemberForm: React.FC<PasbaraMemberFormProps> = ({
   const [rujukanNta, setRujukanNta] = useState(editing?.rujukanNta ?? '');
   const [foto, setFoto] = useState(editing?.foto ?? '');
   const [isDragging, setIsDragging] = useState(false);
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
+  const [photoStatusLabel, setPhotoStatusLabel] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadJobRef = useRef(0);
 
-  const processPhotoFile = (file: File | undefined) => {
+  const processPhotoFile = async (file: File | undefined) => {
     if (!file) return;
     if (!PASBARA_PHOTO_TYPES.includes(file.type)) {
       onNotify('Format foto harus JPG, JPEG, PNG, WEBP, atau AVIF.', 'error');
@@ -129,20 +134,40 @@ const PasbaraMemberForm: React.FC<PasbaraMemberFormProps> = ({
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setFoto(reader.result);
+    const jobId = ++uploadJobRef.current;
+    setIsProcessingPhoto(true);
+    setPhotoStatusLabel('Menghapus background foto otomatis...');
+
+    try {
+      const result = await processUploadedPortraitPhoto(file, (label) => {
+        if (uploadJobRef.current === jobId) {
+          setPhotoStatusLabel(label);
+        }
+      });
+      if (uploadJobRef.current !== jobId) return;
+      setFoto(result.dataUrl);
+      if (result.backgroundRemoved) {
+        onNotify('Background foto otomatis dihapus tanpa mengubah objek.', 'success');
+      } else if (result.alreadyTransparent) {
+        onNotify('Foto transparan siap digunakan.', 'success');
+      } else if (result.fallbackUsed) {
+        onNotify('Foto diunggah. Penghapusan background otomatis belum dapat dijalankan.', 'info');
       }
-    };
-    reader.onerror = () => {
-      onNotify('Gagal membaca file foto.', 'error');
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      if (uploadJobRef.current === jobId) {
+        onNotify('Gagal memproses file foto.', 'error');
+      }
+    } finally {
+      if (uploadJobRef.current === jobId) {
+        setIsProcessingPhoto(false);
+        setPhotoStatusLabel('');
+      }
+    }
   };
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isProcessingPhoto) return;
     onSubmit({
       nta: nta.trim() || undefined,
       nama: nama.trim(),
@@ -523,17 +548,33 @@ const PasbaraMemberForm: React.FC<PasbaraMemberFormProps> = ({
               }}
             />
 
-            {foto ? (
+            {isProcessingPhoto ? (
+              <div className="rounded-xl border border-[#4E2231] bg-[#14050A] p-6 flex flex-col items-center justify-center text-center gap-2.5">
+                <div className="w-11 h-11 rounded-full bg-[#361320] border border-[#7A233E] flex items-center justify-center text-rose-200">
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                </div>
+                <div className="text-xs font-semibold text-white">
+                  {photoStatusLabel || 'Menghapus background foto otomatis...'}
+                </div>
+                <p className="text-[11px] text-[#B894A1] max-w-xs">
+                  Memproses foto tanpa mengubah wajah, seragam, atau proporsi objek.
+                </p>
+              </div>
+            ) : foto ? (
               <div className="rounded-xl border border-[#4E2231] bg-[#14050A] p-4 flex flex-col sm:flex-row items-center gap-4">
-                <img
-                  src={foto}
-                  alt={`Preview foto ${nama || 'pasukan'}`}
-                  className="w-24 h-24 rounded-lg object-cover border border-[#4E2231] shrink-0"
-                />
+                <div className="w-24 h-24 rounded-lg border border-[#4E2231] bg-[#1D0B12] bg-[radial-gradient(#4E2231_1px,transparent_1px)] [background-size:10px_10px] overflow-hidden shrink-0 flex items-end justify-center">
+                  <img
+                    src={foto}
+                    alt={`Preview foto ${nama || 'pasukan'}`}
+                    className="w-full h-full object-contain object-bottom"
+                  />
+                </div>
                 <div className="flex-1 text-center sm:text-left space-y-2">
-                  <div className="text-xs font-semibold text-white">Foto Pasukan Terpasang</div>
+                  <div className="text-xs font-semibold text-white">
+                    Foto Pasukan Terpasang (Tanpa Background)
+                  </div>
                   <p className="text-[11px] text-[#B894A1]">
-                    Foto tersimpan khusus untuk data pasukan Pasbara 14.
+                    Background otomatis dihapus tanpa mengubah objek untuk data pasukan Pasbara 14.
                   </p>
                   <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
                     <button
@@ -573,7 +614,7 @@ const PasbaraMemberForm: React.FC<PasbaraMemberFormProps> = ({
                 onDrop={(e) => {
                   e.preventDefault();
                   setIsDragging(false);
-                  processPhotoFile(e.dataTransfer.files?.[0]);
+                  void processPhotoFile(e.dataTransfer.files?.[0]);
                 }}
                 className={`rounded-xl border-2 border-dashed p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-colors ${
                   isDragging
@@ -587,7 +628,7 @@ const PasbaraMemberForm: React.FC<PasbaraMemberFormProps> = ({
                 <div className="text-sm font-medium text-white">Foto Pasukan</div>
                 <div className="text-xs text-[#DFC7CF] mt-1">Klik atau seret file ke sini</div>
                 <div className="text-[11px] text-[#9C7683] mt-2">
-                  JPG, JPEG, PNG, WEBP, AVIF · Maks. 3MB
+                  JPG, JPEG, PNG, WEBP, AVIF · Maks. 3MB · Background dihapus otomatis
                 </div>
               </div>
             )}
@@ -605,9 +646,10 @@ const PasbaraMemberForm: React.FC<PasbaraMemberFormProps> = ({
         </button>
         <button
           type="submit"
-          className="px-5 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white font-semibold"
+          disabled={isProcessingPhoto}
+          className="px-5 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold"
         >
-          Simpan Pasukan
+          {isProcessingPhoto ? 'Memproses Foto...' : 'Simpan Pasukan'}
         </button>
       </div>
     </form>

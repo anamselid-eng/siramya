@@ -3,7 +3,7 @@ import { Move } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { KtaFotoAdjust } from '../types/sipramuka';
 import { buildKtaQrUrl } from '../utils/ktaQrUtils';
-import { getProcessedKtaPortrait, isJpegImageSource } from '../utils/removePhotoBackground';
+import { getProcessedKtaPortrait } from '../utils/removePhotoBackground';
 
 interface KartuAnggotaVirtualProps {
   nama: string;
@@ -67,10 +67,31 @@ export const KartuAnggotaVirtual: React.FC<KartuAnggotaVirtualProps> = ({
     originY: number;
   } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [displayFoto, setDisplayFoto] = useState<string | undefined>(foto);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!foto) {
+      setDisplayFoto(undefined);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setDisplayFoto(foto);
+    void getProcessedKtaPortrait(foto).then((resolved) => {
+      if (!cancelled && resolved) {
+        setDisplayFoto(resolved);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [foto]);
 
   const bottomOrgText = organisasi || gugusDepan || 'Gerakan Pramuka';
   const leftLogoSrc = orgLogo || KTA_DEFAULT_LEFT_LOGO;
-  const displayFoto = foto;
   const canDragPhoto = Boolean(isEditingPhoto && displayFoto && onChangeFotoAdjust);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {

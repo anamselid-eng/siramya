@@ -8,6 +8,7 @@ import {
   Download,
   Eye,
   IdCard,
+  Loader2,
   MapPin,
   Move,
   Pencil,
@@ -34,6 +35,7 @@ import {
 } from '../../types/sipramuka';
 import { downloadKartuAnggotaPng } from '../../utils/ktaDownload';
 import { buildKtaQrUrl } from '../../utils/ktaQrUtils';
+import { processUploadedPortraitPhoto } from '../../utils/removePhotoBackground';
 import { KartuAnggotaVirtual } from '../KartuAnggotaVirtual';
 import { KtaPhotoEditorPanel } from '../KtaPhotoEditorPanel';
 import { Modal } from '../Modal';
@@ -180,10 +182,13 @@ const PengurusForm: React.FC<PengurusFormProps> = ({
   const [email, setEmail] = useState(seed?.email ?? '');
   const [foto, setFoto] = useState(seed?.foto ?? '');
   const [isDragging, setIsDragging] = useState(false);
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
+  const [photoStatusLabel, setPhotoStatusLabel] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadJobRef = useRef(0);
 
-  const processPhotoFile = (file: File | undefined) => {
+  const processPhotoFile = async (file: File | undefined) => {
     if (!file) return;
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
       onNotify('Format foto harus JPG, JPEG, PNG, WEBP, atau AVIF.', 'error');
@@ -194,20 +199,40 @@ const PengurusForm: React.FC<PengurusFormProps> = ({
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setFoto(reader.result);
+    const jobId = ++uploadJobRef.current;
+    setIsProcessingPhoto(true);
+    setPhotoStatusLabel('Menghapus background foto otomatis...');
+
+    try {
+      const result = await processUploadedPortraitPhoto(file, (label) => {
+        if (uploadJobRef.current === jobId) {
+          setPhotoStatusLabel(label);
+        }
+      });
+      if (uploadJobRef.current !== jobId) return;
+      setFoto(result.dataUrl);
+      if (result.backgroundRemoved) {
+        onNotify('Background foto otomatis dihapus — siap tampil rapi di KTA.', 'success');
+      } else if (result.alreadyTransparent) {
+        onNotify('Foto transparan siap digunakan untuk KTA.', 'success');
+      } else if (result.fallbackUsed) {
+        onNotify('Foto diunggah. Penghapusan background otomatis belum dapat dijalankan.', 'info');
       }
-    };
-    reader.onerror = () => {
-      onNotify('Gagal membaca file foto.', 'error');
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      if (uploadJobRef.current === jobId) {
+        onNotify('Gagal memproses file foto.', 'error');
+      }
+    } finally {
+      if (uploadJobRef.current === jobId) {
+        setIsProcessingPhoto(false);
+        setPhotoStatusLabel('');
+      }
+    }
   };
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isProcessingPhoto) return;
     onSubmit({
       nta: nta.trim(),
       nama: nama.trim(),
@@ -519,17 +544,35 @@ const PengurusForm: React.FC<PengurusFormProps> = ({
               }}
             />
 
-            {foto ? (
+            {isProcessingPhoto ? (
+              <div className="rounded-xl border border-[#4E2231] bg-[#14050A] p-6 flex flex-col items-center justify-center text-center gap-2.5">
+                <div className="w-11 h-11 rounded-full bg-[#361320] border border-[#7A233E] flex items-center justify-center text-rose-200">
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                </div>
+                <div className="text-xs font-semibold text-white">
+                  {photoStatusLabel || 'Menghapus background foto otomatis...'}
+                </div>
+                <p className="text-[11px] text-[#B894A1] max-w-xs">
+                  Memproses foto tanpa mengubah wajah, seragam, atau proporsi objek agar rapi di KTA.
+                </p>
+              </div>
+            ) : foto ? (
               <div className="rounded-xl border border-[#4E2231] bg-[#14050A] p-4 flex flex-col sm:flex-row items-center gap-4">
-                <img
-                  src={foto}
-                  alt={`Preview foto ${nama || 'pengurus'}`}
-                  className="w-24 h-24 rounded-lg object-cover border border-[#4E2231] shrink-0"
-                />
+                <div className="w-24 h-24 rounded-lg border border-[#4E2231] bg-[#1D0B12] bg-[radial-gradient(#4E2231_1px,transparent_1px)] [background-size:10px_10px] overflow-hidden shrink-0 flex items-end justify-center">
+                  <img
+                    src={foto}
+                    alt={`Preview foto ${nama || 'pengurus'}`}
+                    className="w-full h-full object-contain object-bottom"
+                  />
+                </div>
                 <div className="flex-1 text-center sm:text-left space-y-2">
-                  <div className="text-xs font-semibold text-white">Foto Pengurus Terpasang</div>
+                  <div className="text-xs font-semibold text-white">
+                    {hideRoleFields
+                      ? 'Foto Pembina Terpasang (Tanpa Background)'
+                      : 'Foto Pengurus Terpasang (Tanpa Background)'}
+                  </div>
                   <p className="text-[11px] text-[#B894A1]">
-                    Foto tersimpan untuk arsip kepengurusan dan pencetakan KTA.
+                    Background otomatis dihapus tanpa mengubah objek agar KTA terlihat rapi.
                   </p>
                   <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
                     <button
@@ -569,7 +612,7 @@ const PengurusForm: React.FC<PengurusFormProps> = ({
                 onDrop={(e) => {
                   e.preventDefault();
                   setIsDragging(false);
-                  processPhotoFile(e.dataTransfer.files?.[0]);
+                  void processPhotoFile(e.dataTransfer.files?.[0]);
                 }}
                 className={`rounded-xl border-2 border-dashed p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-colors ${
                   isDragging
@@ -580,10 +623,12 @@ const PengurusForm: React.FC<PengurusFormProps> = ({
                 <div className="w-11 h-11 rounded-full bg-[#4A1829] border border-[#7A233E] flex items-center justify-center text-rose-200 mb-3">
                   <Upload className="w-5 h-5" />
                 </div>
-                <div className="text-sm font-medium text-white">Foto Pengurus</div>
+                <div className="text-sm font-medium text-white">
+                  {hideRoleFields ? 'Foto Pembina' : 'Foto Pengurus'}
+                </div>
                 <div className="text-xs text-[#DFC7CF] mt-1">Klik atau seret file ke sini</div>
                 <div className="text-[11px] text-[#9C7683] mt-2">
-                  JPG, JPEG, PNG, WEBP, AVIF · Maks. 3MB
+                  JPG, JPEG, PNG, WEBP, AVIF · Maks. 3MB · Background dihapus otomatis
                 </div>
               </div>
             )}
@@ -601,9 +646,10 @@ const PengurusForm: React.FC<PengurusFormProps> = ({
         </button>
         <button
           type="submit"
-          className="px-5 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white font-semibold"
+          disabled={isProcessingPhoto}
+          className="px-5 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold"
         >
-          Simpan Data
+          {isProcessingPhoto ? 'Memproses Foto...' : 'Simpan Data'}
         </button>
       </div>
     </form>
@@ -858,7 +904,7 @@ export const KepengurusanView: React.FC<KepengurusanViewProps> = ({
                               <img
                                 src={pb.foto}
                                 alt={pb.nama}
-                                className="w-9 h-9 rounded-lg object-cover border border-[#4E2231]"
+                                className="w-9 h-9 rounded-lg object-cover object-top bg-[#2D101B] border border-[#4E2231]"
                               />
                             ) : (
                               <div className="w-9 h-9 rounded-lg bg-[#2D101B] border border-[#4E2231] flex items-center justify-center text-xs font-bold text-rose-200">
@@ -1094,7 +1140,7 @@ export const KepengurusanView: React.FC<KepengurusanViewProps> = ({
                             <img
                               src={p.foto}
                               alt={p.nama}
-                              className="w-9 h-9 rounded-lg object-cover border border-[#4E2231]"
+                              className="w-9 h-9 rounded-lg object-cover object-top bg-[#2D101B] border border-[#4E2231]"
                             />
                           ) : (
                             <div className="w-9 h-9 rounded-lg bg-[#2D101B] border border-[#4E2231] flex items-center justify-center text-xs font-bold text-rose-200">
@@ -1336,7 +1382,7 @@ export const KepengurusanView: React.FC<KepengurusanViewProps> = ({
                           <img
                             src={viewingPengurus.foto}
                             alt={viewingPengurus.nama}
-                            className="w-14 h-14 rounded-full object-cover border border-[#4E2231] shrink-0"
+                            className="w-14 h-14 rounded-full object-cover object-top bg-[#2D101B] border border-[#4E2231] shrink-0"
                           />
                         ) : (
                           <div className="w-14 h-14 rounded-full bg-[#2D101B] border border-[#4E2231] flex items-center justify-center text-base font-bold text-rose-200 shrink-0">

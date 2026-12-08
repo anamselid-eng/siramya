@@ -13,7 +13,8 @@ import {
   Sun,
   User,
 } from 'lucide-react';
-import { AccountType, UserPermissions } from '../../types/sipramuka';
+import { AccountType, ManagedMenuId, UserPermissions } from '../../types/sipramuka';
+import { normalizeAccountType, resolveAllowedMenus } from '../../utils/accessControl';
 
 export interface AuthSession {
   id?: string;
@@ -23,6 +24,7 @@ export interface AuthSession {
   role: string;
   accountType: AccountType;
   permissions: UserPermissions;
+  allowedMenus: ManagedMenuId[];
   isEnvAdmin?: boolean;
 }
 
@@ -45,12 +47,12 @@ interface AuthApiUserPayload {
   role: string;
   accountType?: AccountType;
   permissions?: UserPermissions;
+  allowedMenus?: ManagedMenuId[];
   isEnvAdmin?: boolean;
 }
 
 function mapUserPayloadToSession(token: string, user: AuthApiUserPayload): AuthSession {
-  const accountType: AccountType =
-    user.accountType === 'pengelola_data' ? 'pengelola_data' : 'admin_utama';
+  const accountType = normalizeAccountType(user.accountType);
   const permissions: UserPermissions =
     accountType === 'admin_utama'
       ? { canCreate: true, canEdit: true, canDelete: true }
@@ -59,6 +61,7 @@ function mapUserPayloadToSession(token: string, user: AuthApiUserPayload): AuthS
           canEdit: Boolean(user.permissions?.canEdit ?? false),
           canDelete: Boolean(user.permissions?.canDelete ?? false),
         };
+  const allowedMenus = resolveAllowedMenus(accountType, user.allowedMenus);
   return {
     id: user.id,
     token,
@@ -67,6 +70,7 @@ function mapUserPayloadToSession(token: string, user: AuthApiUserPayload): AuthS
     role: user.role,
     accountType,
     permissions,
+    allowedMenus,
     isEnvAdmin: user.isEnvAdmin,
   };
 }
@@ -339,7 +343,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     <div className="space-y-1">
                       <h2 className="text-base font-semibold text-white">Masuk ke Dashboard</h2>
                       <p className="text-xs text-[#B894A1]">
-                        Masuk sebagai Admin Utama atau Pengelola Data menggunakan akun Anda.
+                        Masuk sebagai Admin Utama, Pengelola Data Administrasi, atau Pengelola Data Keuangan.
                       </p>
                     </div>
 

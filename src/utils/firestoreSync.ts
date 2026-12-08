@@ -84,8 +84,36 @@ export async function compressImageDataUrlForFirestore(dataUrl: string): Promise
           return;
         }
         ctx.drawImage(img, 0, 0, width, height);
-        const isPng = dataUrl.startsWith('data:image/png');
-        const compressed = canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.82);
+        const hasAlphaFormat =
+          dataUrl.startsWith('data:image/png') || dataUrl.startsWith('data:image/webp');
+        if (hasAlphaFormat) {
+          const pngAttempt = canvas.toDataURL('image/png');
+          if (pngAttempt.length <= 450_000) {
+            resolve(pngAttempt);
+            return;
+          }
+          const webpAttempt = canvas.toDataURL('image/webp', 0.9);
+          if (webpAttempt.startsWith('data:image/webp') && webpAttempt.length <= 650_000) {
+            resolve(webpAttempt);
+            return;
+          }
+          // Scale down slightly while keeping alpha intact
+          const smallCanvas = document.createElement('canvas');
+          const ratio = Math.min(1, 600 / Math.max(width, height));
+          smallCanvas.width = Math.max(120, Math.round(width * ratio));
+          smallCanvas.height = Math.max(120, Math.round(height * ratio));
+          const sCtx = smallCanvas.getContext('2d');
+          if (sCtx) {
+            sCtx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
+            const smallWebp = smallCanvas.toDataURL('image/webp', 0.85);
+            resolve(smallWebp.startsWith('data:image/webp') ? smallWebp : smallCanvas.toDataURL('image/png'));
+            return;
+          }
+          resolve(pngAttempt);
+          return;
+        }
+
+        const compressed = canvas.toDataURL('image/jpeg', 0.82);
         if (compressed.length > 650_000) {
           resolve(canvas.toDataURL('image/jpeg', 0.72));
         } else {

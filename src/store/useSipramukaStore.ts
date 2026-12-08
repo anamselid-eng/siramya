@@ -22,6 +22,7 @@ import {
   PartisipanKarier,
   PasbaraAngkatan,
   Pembina,
+  PeminjamanInventaris,
   PengaturanAgenda,
   Pengurus,
   PesertaAgenda,
@@ -113,6 +114,7 @@ function getInitialEmptyState(): SipramukaData {
     diklat: [],
     inventaris: [],
     kategoriInventaris: [],
+    peminjamanInventaris: [],
     agenda: [],
     pesertaAgenda: [],
     suratMenyurat: [],
@@ -144,6 +146,9 @@ function readOfflineCache(): SipramukaData | null {
       diklat: Array.isArray(parsed.diklat) ? parsed.diklat : [],
       inventaris: Array.isArray(parsed.inventaris) ? parsed.inventaris : [],
       kategoriInventaris: Array.isArray(parsed.kategoriInventaris) ? parsed.kategoriInventaris : [],
+      peminjamanInventaris: Array.isArray(parsed.peminjamanInventaris)
+        ? parsed.peminjamanInventaris
+        : [],
       agenda: Array.isArray(parsed.agenda) ? parsed.agenda : [],
       pesertaAgenda: Array.isArray(parsed.pesertaAgenda) ? parsed.pesertaAgenda : [],
       suratMenyurat: Array.isArray(parsed.suratMenyurat) ? parsed.suratMenyurat : [],
@@ -1471,6 +1476,60 @@ export function useSipramukaStore() {
     [addToast, handlePersistError]
   );
 
+  // Peminjaman Inventaris CRUD
+  const addPeminjamanInventaris = useCallback(
+    (payload: Omit<PeminjamanInventaris, 'id'>) => {
+      const current = dataRef.current;
+      const autoKode =
+        payload.kodePeminjaman?.trim() ||
+        `PJM-${new Date().getFullYear()}-${String(current.peminjamanInventaris.length + 1).padStart(2, '0')}`;
+      const item: PeminjamanInventaris = {
+        ...payload,
+        kodePeminjaman: autoKode,
+        id: Date.now(),
+      };
+      setData((prev) => ({
+        ...prev,
+        peminjamanInventaris: [...prev.peminjamanInventaris, item],
+      }));
+      void upsertFirestoreDoc('peminjamanInventaris', item).catch((err) =>
+        handlePersistError('catatan peminjaman barang', err)
+      );
+      addToast('Catatan peminjaman barang disimpan ke Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const updatePeminjamanInventaris = useCallback(
+    (id: number, updates: Partial<PeminjamanInventaris>) => {
+      setData((prev) => ({
+        ...prev,
+        peminjamanInventaris: prev.peminjamanInventaris.map((item) =>
+          item.id === id ? { ...item, ...updates } : item
+        ),
+      }));
+      void patchFirestoreDoc('peminjamanInventaris', id, updates as Record<string, unknown>).catch(
+        (err) => handlePersistError('pembaruan peminjaman barang', err)
+      );
+      addToast('Catatan peminjaman barang diperbarui di Firestore.', 'success');
+    },
+    [addToast, handlePersistError]
+  );
+
+  const deletePeminjamanInventaris = useCallback(
+    (id: number) => {
+      setData((prev) => ({
+        ...prev,
+        peminjamanInventaris: prev.peminjamanInventaris.filter((item) => item.id !== id),
+      }));
+      void removeFirestoreDoc('peminjamanInventaris', id).catch((err) =>
+        handlePersistError('penghapusan peminjaman barang', err)
+      );
+      addToast('Catatan peminjaman barang dihapus dari Firestore.', 'info');
+    },
+    [addToast, handlePersistError]
+  );
+
   // Agenda CRUD
   const addAgenda = useCallback(
     (payload: Omit<Agenda, 'id'>) => {
@@ -1767,6 +1826,9 @@ export function useSipramukaStore() {
           kategoriInventaris: Array.isArray(parsed.kategoriInventaris)
             ? parsed.kategoriInventaris
             : current.kategoriInventaris,
+          peminjamanInventaris: Array.isArray(parsed.peminjamanInventaris)
+            ? parsed.peminjamanInventaris
+            : current.peminjamanInventaris,
           agenda: Array.isArray(parsed.agenda) ? parsed.agenda : current.agenda,
           pesertaAgenda: Array.isArray(parsed.pesertaAgenda)
             ? parsed.pesertaAgenda
@@ -1879,6 +1941,9 @@ export function useSipramukaStore() {
             : current.partisipanKarier,
           diklat: Array.isArray(json.diklat) ? json.diklat : current.diklat,
           inventaris: Array.isArray(json.inventaris) ? json.inventaris : current.inventaris,
+          peminjamanInventaris: Array.isArray(json.peminjamanInventaris)
+            ? json.peminjamanInventaris
+            : current.peminjamanInventaris,
           agenda: Array.isArray(json.agenda) ? json.agenda : current.agenda,
           pesertaAgenda: Array.isArray(json.pesertaAgenda)
             ? json.pesertaAgenda
@@ -1954,6 +2019,9 @@ export function useSipramukaStore() {
     deleteInventaris,
     addKategori,
     deleteKategori,
+    addPeminjamanInventaris,
+    updatePeminjamanInventaris,
+    deletePeminjamanInventaris,
     addAgenda,
     updateAgenda,
     deleteAgenda,

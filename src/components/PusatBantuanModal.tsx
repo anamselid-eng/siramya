@@ -18,11 +18,14 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
-import { MenuId, SubmenuId } from '../types/sipramuka';
+import { AccountType, ManagedMenuId, MenuId, SubmenuId } from '../types/sipramuka';
+import { canAccessMenu, getDefaultRouteForUser, normalizeAccountType } from '../utils/accessControl';
 import { Modal } from './Modal';
 
 interface PusatBantuanModalProps {
   isOpen: boolean;
+  accountType?: AccountType;
+  allowedMenus?: ManagedMenuId[];
   onClose: () => void;
   onNavigate: (menuId: MenuId, submenuId: SubmenuId) => void;
 }
@@ -31,11 +34,19 @@ type TabKey = 'ringkasan' | 'kepengurusan' | 'keanggotaan' | 'inventaris' | 'age
 
 export const PusatBantuanModal: React.FC<PusatBantuanModalProps> = ({
   isOpen,
+  accountType = 'admin_utama',
+  allowedMenus,
   onClose,
   onNavigate,
 }) => {
   const [activeTab, setActiveTab] = useState<TabKey>('ringkasan');
   const [searchQuery, setSearchQuery] = useState('');
+
+  const isAdminUtama = normalizeAccountType(accountType) === 'admin_utama';
+  const canOrganisasi = canAccessMenu(accountType, allowedMenus, 'organisasi');
+  const canInventaris = canAccessMenu(accountType, allowedMenus, 'inventaris');
+  const canAgenda = canAccessMenu(accountType, allowedMenus, 'agenda');
+  const defaultRoute = getDefaultRouteForUser(accountType, allowedMenus);
 
   const handleAction = (menuId: MenuId, submenuId: SubmenuId) => {
     onNavigate(menuId, submenuId);
@@ -76,69 +87,77 @@ export const PusatBantuanModal: React.FC<PusatBantuanModalProps> = ({
             </div>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('kepengurusan')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-left transition-all ${
-              activeTab === 'kepengurusan'
-                ? 'bg-gradient-to-r from-[#800020] to-[#4C0519] text-white shadow-md'
-                : 'text-[#DFC7CF] hover:bg-[#2C101A] hover:text-white'
-            }`}
-          >
-            <Award className="w-4 h-4 shrink-0 text-rose-300" />
-            <div className="truncate">
-              <div className="font-semibold">Kelola Kepengurusan</div>
-              <div className="text-[10px] opacity-80">Pembina, Pengurus & SK</div>
-            </div>
-          </button>
+          {canOrganisasi && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('kepengurusan')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-left transition-all ${
+                activeTab === 'kepengurusan'
+                  ? 'bg-gradient-to-r from-[#800020] to-[#4C0519] text-white shadow-md'
+                  : 'text-[#DFC7CF] hover:bg-[#2C101A] hover:text-white'
+              }`}
+            >
+              <Award className="w-4 h-4 shrink-0 text-rose-300" />
+              <div className="truncate">
+                <div className="font-semibold">Kelola Kepengurusan</div>
+                <div className="text-[10px] opacity-80">Pembina, Pengurus & SK</div>
+              </div>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('keanggotaan')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-left transition-all ${
-              activeTab === 'keanggotaan'
-                ? 'bg-gradient-to-r from-[#800020] to-[#4C0519] text-white shadow-md'
-                : 'text-[#DFC7CF] hover:bg-[#2C101A] hover:text-white'
-            }`}
-          >
-            <Users className="w-4 h-4 shrink-0 text-emerald-300" />
-            <div className="truncate">
-              <div className="font-semibold">Kelola Keanggotaan</div>
-              <div className="text-[10px] opacity-80">NTA, Foto & KTA Virtual</div>
-            </div>
-          </button>
+          {canOrganisasi && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('keanggotaan')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-left transition-all ${
+                activeTab === 'keanggotaan'
+                  ? 'bg-gradient-to-r from-[#800020] to-[#4C0519] text-white shadow-md'
+                  : 'text-[#DFC7CF] hover:bg-[#2C101A] hover:text-white'
+              }`}
+            >
+              <Users className="w-4 h-4 shrink-0 text-emerald-300" />
+              <div className="truncate">
+                <div className="font-semibold">Kelola Keanggotaan</div>
+                <div className="text-[10px] opacity-80">NTA, Foto & KTA Virtual</div>
+              </div>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('inventaris')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-left transition-all ${
-              activeTab === 'inventaris'
-                ? 'bg-gradient-to-r from-[#800020] to-[#4C0519] text-white shadow-md'
-                : 'text-[#DFC7CF] hover:bg-[#2C101A] hover:text-white'
-            }`}
-          >
-            <Package className="w-4 h-4 shrink-0 text-sky-300" />
-            <div className="truncate">
-              <div className="font-semibold">Kelola Inventaris</div>
-              <div className="text-[10px] opacity-80">Aset, Kondisi & Inspeksi</div>
-            </div>
-          </button>
+          {canInventaris && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('inventaris')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-left transition-all ${
+                activeTab === 'inventaris'
+                  ? 'bg-gradient-to-r from-[#800020] to-[#4C0519] text-white shadow-md'
+                  : 'text-[#DFC7CF] hover:bg-[#2C101A] hover:text-white'
+              }`}
+            >
+              <Package className="w-4 h-4 shrink-0 text-sky-300" />
+              <div className="truncate">
+                <div className="font-semibold">Kelola Inventaris</div>
+                <div className="text-[10px] opacity-80">Aset, Kondisi & Inspeksi</div>
+              </div>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('agenda')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-left transition-all ${
-              activeTab === 'agenda'
-                ? 'bg-gradient-to-r from-[#800020] to-[#4C0519] text-white shadow-md'
-                : 'text-[#DFC7CF] hover:bg-[#2C101A] hover:text-white'
-            }`}
-          >
-            <CalendarDays className="w-4 h-4 shrink-0 text-violet-300" />
-            <div className="truncate">
-              <div className="font-semibold">Agenda & Tiket QR</div>
-              <div className="text-[10px] opacity-80">Kegiatan & Presensi</div>
-            </div>
-          </button>
+          {canAgenda && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('agenda')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-left transition-all ${
+                activeTab === 'agenda'
+                  ? 'bg-gradient-to-r from-[#800020] to-[#4C0519] text-white shadow-md'
+                  : 'text-[#DFC7CF] hover:bg-[#2C101A] hover:text-white'
+              }`}
+            >
+              <CalendarDays className="w-4 h-4 shrink-0 text-violet-300" />
+              <div className="truncate">
+                <div className="font-semibold">Agenda & Tiket QR</div>
+                <div className="text-[10px] opacity-80">Kegiatan & Presensi</div>
+              </div>
+            </button>
+          )}
 
           <div className="mt-auto pt-4 border-t border-[#331520] hidden md:block">
             <div className="p-3 rounded-xl bg-[#230C15] border border-[#3D1A26] text-[11px] text-[#B894A1] space-y-1">
@@ -220,10 +239,10 @@ export const PusatBantuanModal: React.FC<PusatBantuanModalProps> = ({
               <div className="flex flex-wrap gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => handleAction('dashboard', 'ringkasan')}
+                  onClick={() => handleAction(defaultRoute.menuId, defaultRoute.submenuId)}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#800020] to-[#4C0519] text-white text-xs font-semibold hover:from-[#9B1234] hover:to-[#630922] transition-all"
                 >
-                  <span>Buka Beranda Dashboard</span>
+                  <span>{isAdminUtama ? 'Buka Beranda Dashboard' : 'Buka Menu Utama Anda'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>

@@ -41,7 +41,42 @@ const SESSION_SECRET =
     ? process.env.SESSION_SECRET.trim()
     : crypto.randomBytes(32).toString('hex');
 
-export type AccountType = 'admin_utama' | 'pengelola_data';
+export type ManagedMenuId =
+  | 'administrasi'
+  | 'organisasi'
+  | 'pengembangan'
+  | 'inventaris'
+  | 'agenda'
+  | 'keuangan';
+
+export type AccountType =
+  | 'admin_utama'
+  | 'pengelola_administrasi'
+  | 'pengelola_keuangan'
+  | 'pengelola_data';
+
+const ALL_MANAGED_MENUS: ManagedMenuId[] = [
+  'administrasi',
+  'organisasi',
+  'pengembangan',
+  'inventaris',
+  'agenda',
+  'keuangan',
+];
+
+const DEFAULT_MENUS_BY_ROLE: Record<AccountType, ManagedMenuId[]> = {
+  admin_utama: [...ALL_MANAGED_MENUS],
+  pengelola_administrasi: ['administrasi', 'organisasi', 'pengembangan', 'agenda'],
+  pengelola_keuangan: ['inventaris', 'keuangan'],
+  pengelola_data: ['administrasi', 'organisasi', 'pengembangan', 'agenda'],
+};
+
+const DEFAULT_ROLE_LABELS: Record<AccountType, string> = {
+  admin_utama: 'Admin Utama',
+  pengelola_administrasi: 'Pengelola Data Administrasi',
+  pengelola_keuangan: 'Pengelola Data Keuangan',
+  pengelola_data: 'Pengelola Data',
+};
 
 export interface UserPermissions {
   canCreate: boolean;
@@ -58,6 +93,7 @@ interface StoredUserRecord {
   role: string;
   accountType?: AccountType;
   permissions?: Partial<UserPermissions>;
+  allowedMenus?: ManagedMenuId[];
   salt: string;
   hash: string;
   emailVerified: boolean;
@@ -85,6 +121,7 @@ interface SessionPayload {
   role: string;
   accountType: AccountType;
   permissions: UserPermissions;
+  allowedMenus: ManagedMenuId[];
   jti: string;
   exp: number;
   isEnvAdmin?: boolean;
@@ -177,25 +214,60 @@ function getOtpDocId(purpose: OtpPurpose, emailLower: string): string {
   return crypto.createHash('sha256').update(`${purpose}:${emailLower}`).digest('hex');
 }
 
+function isSupportedAccountType(raw: unknown): raw is AccountType {
+  return (
+    raw === 'admin_utama' ||
+    raw === 'pengelola_administrasi' ||
+    raw === 'pengelola_keuangan' ||
+    raw === 'pengelola_data'
+  );
+}
+
+function sanitizeAllowedMenus(raw: unknown, accountType: AccountType): ManagedMenuId[] {
+  if (accountType === 'admin_utama') {
+    return [...ALL_MANAGED_MENUS];
+  }
+  if (Array.isArray(raw)) {
+    const validSet = new Set(
+      raw.filter(
+        (item): item is ManagedMenuId =>
+          typeof item === 'string' && (ALL_MANAGED_MENUS as string[]).includes(item)
+      )
+    );
+    const ordered = ALL_MANAGED_MENUS.filter((id) => validSet.has(id));
+    if (ordered.length > 0) {
+      return ordered;
+    }
+  }
+  return [...DEFAULT_MENUS_BY_ROLE[accountType]];
+}
+
 function resolveUserAccess(user: {
   accountType?: AccountType;
   permissions?: Partial<UserPermissions>;
+  allowedMenus?: ManagedMenuId[];
   isEnvAdmin?: boolean;
-}): { accountType: AccountType; permissions: UserPermissions } {
-  if (user.isEnvAdmin || user.accountType !== 'pengelola_data') {
+}): { accountType: AccountType; permissions: UserPermissions; allowedMenus: ManagedMenuId[] } {
+  if (user.isEnvAdmin || !user.accountType || user.accountType === 'admin_utama') {
     return {
       accountType: 'admin_utama',
       permissions: { canCreate: true, canEdit: true, canDelete: true },
+      allowedMenus: [...ALL_MANAGED_MENUS],
     };
   }
 
+  const resolvedType: AccountType = isSupportedAccountType(user.accountType)
+    ? user.accountType
+    : 'pengelola_administrasi';
+
   return {
-    accountType: 'pengelola_data',
+    accountType: resolvedType,
     permissions: {
       canCreate: user.permissions?.canCreate !== undefined ? Boolean(user.permissions.canCreate) : true,
       canEdit: Boolean(user.permissions?.canEdit ?? false),
       canDelete: Boolean(user.permissions?.canDelete ?? false),
     },
+    allowedMenus: sanitizeAllowedMenus(user.allowedMenus, resolvedType),
   };
 }
 
@@ -206,6 +278,7 @@ function signSessionToken(user: {
   role: string;
   accountType?: AccountType;
   permissions?: Partial<UserPermissions>;
+  allowedMenus?: ManagedMenuId[];
   isEnvAdmin?: boolean;
 }): string {
   const access = resolveUserAccess(user);
@@ -216,6 +289,7 @@ function signSessionToken(user: {
     role: user.role,
     accountType: access.accountType,
     permissions: access.permissions,
+    allowedMenus: access.allowedMenus,
     jti: crypto.randomUUID(),
     exp: Date.now() + SESSION_TTL_MS,
     ...(user.isEnvAdmin ? { isEnvAdmin: true } : {}),
@@ -263,6 +337,7 @@ export function verifySessionToken(token: string): SessionPayload | null {
     const access = resolveUserAccess({
       accountType: parsed.accountType,
       permissions: parsed.permissions,
+      allowedMenus: parsed.allowedMenus,
       isEnvAdmin: parsed.isEnvAdmin,
     });
     return {
@@ -272,6 +347,7 @@ export function verifySessionToken(token: string): SessionPayload | null {
       role: parsed.role,
       accountType: access.accountType,
       permissions: access.permissions,
+      allowedMenus: access.allowedMenus,
       jti: parsed.jti,
       exp: parsed.exp,
       ...(parsed.isEnvAdmin ? { isEnvAdmin: true } : {}),
@@ -521,21 +597,24 @@ function safeUserResponse(user: {
   role: string;
   accountType?: AccountType;
   permissions?: Partial<UserPermissions>;
+  allowedMenus?: ManagedMenuId[];
   createdAt?: string;
   updatedAt?: string;
   isEnvAdmin?: boolean;
 }) {
   const access = resolveUserAccess(user);
+  const resolvedRole =
+    access.accountType === 'admin_utama' && user.role === 'Admin SIPRAMYA'
+      ? 'Admin Utama'
+      : user.role || DEFAULT_ROLE_LABELS[access.accountType];
   return {
     id: user.id,
     username: user.username,
     email: user.email,
-    role:
-      access.accountType === 'admin_utama' && user.role === 'Admin SIPRAMYA'
-        ? 'Admin Utama'
-        : user.role,
+    role: resolvedRole,
     accountType: access.accountType,
     permissions: access.permissions,
+    allowedMenus: access.allowedMenus,
     ...(user.createdAt ? { createdAt: user.createdAt } : {}),
     ...(user.updatedAt ? { updatedAt: user.updatedAt } : {}),
     ...(user.isEnvAdmin ? { isEnvAdmin: true } : {}),
@@ -575,6 +654,7 @@ async function requireAdminUtama(
     ...session,
     accountType: access.accountType,
     permissions: access.permissions,
+    allowedMenus: access.allowedMenus,
     role: user.role,
   };
 }
@@ -654,6 +734,7 @@ export async function handleAuthAction(
             role: 'Admin Utama',
             accountType: 'admin_utama' as AccountType,
             permissions: { canCreate: true, canEdit: true, canDelete: true },
+            allowedMenus: [...ALL_MANAGED_MENUS],
             isEnvAdmin: true,
           };
           const token = signSessionToken(envSessionUser);
@@ -946,6 +1027,7 @@ export async function handleAuthAction(
         emailLower: targetEmailLower,
         accountType: access.accountType,
         permissions: access.permissions,
+        allowedMenus: access.allowedMenus,
         salt,
         hash,
         updatedAt: new Date().toISOString(),
@@ -965,12 +1047,18 @@ export async function handleAuthAction(
       const caller = await requireAdminUtama(req, res);
       if (!caller) return;
 
+      const roleOrder: Record<AccountType, number> = {
+        admin_utama: 0,
+        pengelola_administrasi: 1,
+        pengelola_keuangan: 2,
+        pengelola_data: 3,
+      };
       const snap = await getDocs(collection(firestore, USERS_COLLECTION));
       const users = snap.docs
         .map((d) => safeUserResponse(d.data() as StoredUserRecord))
         .sort((a, b) => {
           if (a.accountType !== b.accountType) {
-            return a.accountType === 'admin_utama' ? -1 : 1;
+            return (roleOrder[a.accountType] ?? 9) - (roleOrder[b.accountType] ?? 9);
           }
           return a.username.localeCompare(b.username, 'id');
         });
@@ -990,15 +1078,16 @@ export async function handleAuthAction(
         role?: unknown;
         accountType?: unknown;
         permissions?: Partial<UserPermissions>;
+        allowedMenus?: unknown;
       };
 
       const username = typeof body.username === 'string' ? body.username.trim() : '';
       const email = typeof body.email === 'string' ? body.email.trim() : '';
       const password = typeof body.password === 'string' ? body.password : '';
-      const requestedType: AccountType =
-        body.accountType === 'admin_utama' ? 'admin_utama' : 'pengelola_data';
-      const defaultRole =
-        requestedType === 'admin_utama' ? 'Admin Utama' : 'Pengelola Data';
+      const requestedType: AccountType = isSupportedAccountType(body.accountType)
+        ? body.accountType
+        : 'pengelola_administrasi';
+      const defaultRole = DEFAULT_ROLE_LABELS[requestedType];
       const role =
         typeof body.role === 'string' && body.role.trim()
           ? body.role.trim().slice(0, 60)
@@ -1021,6 +1110,28 @@ export async function handleAuthAction(
       if (password.length < 6 || password.length > 128) {
         res.status(400).json({ error: 'Kata sandi wajib 6–128 karakter.' });
         return;
+      }
+
+      let allowedMenus: ManagedMenuId[];
+      if (requestedType === 'admin_utama') {
+        allowedMenus = [...ALL_MANAGED_MENUS];
+      } else if (Array.isArray(body.allowedMenus)) {
+        const validSet = new Set(
+          body.allowedMenus.filter(
+            (item): item is ManagedMenuId =>
+              typeof item === 'string' && (ALL_MANAGED_MENUS as string[]).includes(item)
+          )
+        );
+        const filtered = ALL_MANAGED_MENUS.filter((id) => validSet.has(id));
+        if (filtered.length === 0) {
+          res.status(400).json({
+            error: 'Pilih minimal satu menu yang dapat diakses oleh pengguna.',
+          });
+          return;
+        }
+        allowedMenus = filtered;
+      } else {
+        allowedMenus = [...DEFAULT_MENUS_BY_ROLE[requestedType]];
       }
 
       const colRef = collection(firestore, USERS_COLLECTION);
@@ -1046,7 +1157,8 @@ export async function handleAuthAction(
                 body.permissions?.canCreate !== undefined
                   ? Boolean(body.permissions.canCreate)
                   : true,
-              canEdit: Boolean(body.permissions?.canEdit ?? false),
+              canEdit:
+                body.permissions?.canEdit !== undefined ? Boolean(body.permissions.canEdit) : true,
               canDelete: Boolean(body.permissions?.canDelete ?? false),
             };
 
@@ -1064,6 +1176,7 @@ export async function handleAuthAction(
         role,
         accountType: requestedType,
         permissions,
+        allowedMenus,
         salt,
         hash,
         emailVerified: true,
@@ -1090,6 +1203,7 @@ export async function handleAuthAction(
         newPassword?: unknown;
         accountType?: unknown;
         permissions?: Partial<UserPermissions>;
+        allowedMenus?: unknown;
       };
 
       const targetId = typeof body.userId === 'string' ? body.userId.trim() : '';
@@ -1105,10 +1219,9 @@ export async function handleAuthAction(
       }
 
       const currentAccess = resolveUserAccess(targetUser);
-      const nextAccountType: AccountType =
-        body.accountType === 'admin_utama' || body.accountType === 'pengelola_data'
-          ? body.accountType
-          : currentAccess.accountType;
+      const nextAccountType: AccountType = isSupportedAccountType(body.accountType)
+        ? body.accountType
+        : currentAccess.accountType;
 
       if (targetUser.id === caller.uid && nextAccountType !== 'admin_utama') {
         res.status(400).json({
@@ -1146,9 +1259,7 @@ export async function handleAuthAction(
       const nextRole =
         typeof body.role === 'string' && body.role.trim()
           ? body.role.trim().slice(0, 60)
-          : nextAccountType === 'admin_utama'
-            ? 'Admin Utama'
-            : targetUser.role || 'Pengelola Data';
+          : DEFAULT_ROLE_LABELS[nextAccountType];
 
       const nextPermissions: UserPermissions =
         nextAccountType === 'admin_utama'
@@ -1168,6 +1279,30 @@ export async function handleAuthAction(
                   : currentAccess.permissions.canDelete,
             };
 
+      let nextAllowedMenus: ManagedMenuId[];
+      if (nextAccountType === 'admin_utama') {
+        nextAllowedMenus = [...ALL_MANAGED_MENUS];
+      } else if (Array.isArray(body.allowedMenus)) {
+        const validSet = new Set(
+          body.allowedMenus.filter(
+            (item): item is ManagedMenuId =>
+              typeof item === 'string' && (ALL_MANAGED_MENUS as string[]).includes(item)
+          )
+        );
+        const filtered = ALL_MANAGED_MENUS.filter((id) => validSet.has(id));
+        if (filtered.length === 0) {
+          res.status(400).json({
+            error: 'Pilih minimal satu menu yang dapat diakses oleh pengguna.',
+          });
+          return;
+        }
+        nextAllowedMenus = filtered;
+      } else if (nextAccountType !== currentAccess.accountType) {
+        nextAllowedMenus = [...DEFAULT_MENUS_BY_ROLE[nextAccountType]];
+      } else {
+        nextAllowedMenus = currentAccess.allowedMenus;
+      }
+
       const salt = newPassword ? crypto.randomBytes(16).toString('hex') : targetUser.salt;
       const hash = newPassword ? hashPasswordScrypt(newPassword, salt) : targetUser.hash;
 
@@ -1178,6 +1313,7 @@ export async function handleAuthAction(
         role: nextRole,
         accountType: nextAccountType,
         permissions: nextPermissions,
+        allowedMenus: nextAllowedMenus,
         salt,
         hash,
         updatedAt: new Date().toISOString(),
@@ -1267,6 +1403,7 @@ export async function handleAuthAction(
           role: payload.role,
           accountType: payload.accountType,
           permissions: payload.permissions,
+          allowedMenus: payload.allowedMenus,
           isEnvAdmin: true,
         }),
       });

@@ -33,6 +33,7 @@ import {
   AccountType,
   Agenda,
   CheckInResult,
+  ManagedMenuId,
   ManagedUserRecord,
   MenuId,
   PengaturanAgenda,
@@ -41,6 +42,13 @@ import {
   SubmenuId,
   UserPermissions,
 } from '../../types/sipramuka';
+import {
+  ACCOUNT_TYPE_LABELS,
+  ALL_MANAGED_MENUS,
+  MANAGED_MENU_OPTIONS,
+  getDefaultMenusForRole,
+  resolveAllowedMenus,
+} from '../../utils/accessControl';
 import { copyJSONToClipboard, downloadJSON } from '../../utils/exportUtils';
 import { Modal } from '../Modal';
 import { CheckInQrPanel } from './CheckInQrPanel';
@@ -52,6 +60,7 @@ export interface AuthAccountSummary {
   role: string;
   accountType: AccountType;
   permissions: UserPermissions;
+  allowedMenus?: ManagedMenuId[];
   isEnvAdmin?: boolean;
 }
 
@@ -471,7 +480,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [savingAccount, setSavingAccount] = useState(false);
 
-  // Admin Utama: Manajemen Akses & Akun Pengelola Data state
+  // Admin Utama: Manajemen Akses & Akun Pengguna state
   const [managedUsers, setManagedUsers] = useState<ManagedUserRecord[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [usersError, setUsersError] = useState<string | null>(null);
@@ -480,11 +489,14 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserPassword, setNewUserPassword] = useState('');
   const [showNewUserPass, setShowNewUserPass] = useState(false);
-  const [newUserRole, setNewUserRole] = useState('Pengelola Data');
-  const [newUserType, setNewUserType] = useState<AccountType>('pengelola_data');
+  const [newUserRole, setNewUserRole] = useState('Pengelola Data Administrasi');
+  const [newUserType, setNewUserType] = useState<AccountType>('pengelola_administrasi');
+  const [newUserMenus, setNewUserMenus] = useState<ManagedMenuId[]>(
+    getDefaultMenusForRole('pengelola_administrasi')
+  );
   const [newUserPerms, setNewUserPerms] = useState<UserPermissions>({
     canCreate: true,
-    canEdit: false,
+    canEdit: true,
     canDelete: false,
   });
   const [savingManagedUser, setSavingManagedUser] = useState(false);
@@ -493,10 +505,13 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [editUserRole, setEditUserRole] = useState('');
   const [editUserEmail, setEditUserEmail] = useState('');
   const [editUserNewPassword, setEditUserNewPassword] = useState('');
-  const [editUserType, setEditUserType] = useState<AccountType>('pengelola_data');
+  const [editUserType, setEditUserType] = useState<AccountType>('pengelola_administrasi');
+  const [editUserMenus, setEditUserMenus] = useState<ManagedMenuId[]>(
+    getDefaultMenusForRole('pengelola_administrasi')
+  );
   const [editUserPerms, setEditUserPerms] = useState<UserPermissions>({
     canCreate: true,
-    canEdit: false,
+    canEdit: true,
     canDelete: false,
   });
   const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
@@ -929,22 +944,47 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   }
 
   if (activeSubmenu === 'pengaturan') {
+    if (!isAdminUtama) {
+      return (
+        <div className="max-w-xl bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 space-y-2">
+          <h2 className="text-base font-semibold text-white">Akses Dibatasi</h2>
+          <p className="text-xs text-[#B894A1]">
+            Halaman Pengaturan Sistem hanya dapat diakses oleh Admin Utama.
+          </p>
+        </div>
+      );
+    }
+
     const settings = data.pengaturanAgenda;
     const isLightMode = settings.themeMode === 'light';
+
+    const toggleMenuInList = (
+      current: ManagedMenuId[],
+      menuId: ManagedMenuId
+    ): ManagedMenuId[] => {
+      const exists = current.includes(menuId);
+      const next = exists ? current.filter((m) => m !== menuId) : [...current, menuId];
+      return ALL_MANAGED_MENUS.filter((m) => next.includes(m));
+    };
 
     const resetCreateUserForm = () => {
       setNewUserUsername('');
       setNewUserEmail('');
       setNewUserPassword('');
       setShowNewUserPass(false);
-      setNewUserRole('Pengelola Data');
-      setNewUserType('pengelola_data');
-      setNewUserPerms({ canCreate: true, canEdit: false, canDelete: false });
+      setNewUserType('pengelola_administrasi');
+      setNewUserRole(ACCOUNT_TYPE_LABELS.pengelola_administrasi);
+      setNewUserMenus(getDefaultMenusForRole('pengelola_administrasi'));
+      setNewUserPerms({ canCreate: true, canEdit: true, canDelete: false });
     };
 
     const handleCreateManagedUser = async (e: React.FormEvent) => {
       e.preventDefault();
       if (!authToken || !isAdminUtama) return;
+      if (newUserType !== 'admin_utama' && newUserMenus.length === 0) {
+        onNotify('Pilih minimal satu menu yang dapat diakses pengguna.', 'error');
+        return;
+      }
       setSavingManagedUser(true);
       try {
         const res = await fetch('/api/auth/create-user', {
@@ -957,10 +997,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             username: newUserUsername.trim(),
             email: newUserEmail.trim(),
             password: newUserPassword,
-            role:
-              newUserRole.trim() ||
-              (newUserType === 'admin_utama' ? 'Admin Utama' : 'Pengelola Data'),
+            role: newUserRole.trim() || ACCOUNT_TYPE_LABELS[newUserType],
             accountType: newUserType,
+            allowedMenus: newUserType === 'admin_utama' ? ALL_MANAGED_MENUS : newUserMenus,
             permissions:
               newUserType === 'admin_utama'
                 ? { canCreate: true, canEdit: true, canDelete: true }
@@ -993,12 +1032,17 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
       setEditUserEmail(target.email);
       setEditUserNewPassword('');
       setEditUserType(target.accountType);
+      setEditUserMenus(resolveAllowedMenus(target.accountType, target.allowedMenus));
       setEditUserPerms(target.permissions);
     };
 
     const handleUpdateManagedUser = async (e: React.FormEvent) => {
       e.preventDefault();
       if (!authToken || !isAdminUtama || !editingManagedUser) return;
+      if (editUserType !== 'admin_utama' && editUserMenus.length === 0) {
+        onNotify('Pilih minimal satu menu yang dapat diakses pengguna.', 'error');
+        return;
+      }
       setSavingManagedUser(true);
       try {
         const res = await fetch('/api/auth/update-user', {
@@ -1009,10 +1053,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           },
           body: JSON.stringify({
             userId: editingManagedUser.id,
-            role: editUserRole.trim(),
+            role: editUserRole.trim() || ACCOUNT_TYPE_LABELS[editUserType],
             email: editUserEmail.trim(),
             newPassword: editUserNewPassword || undefined,
             accountType: editUserType,
+            allowedMenus: editUserType === 'admin_utama' ? ALL_MANAGED_MENUS : editUserMenus,
             permissions:
               editUserType === 'admin_utama'
                 ? { canCreate: true, canEdit: true, canDelete: true }
@@ -1044,7 +1089,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
       target: ManagedUserRecord,
       permKey: keyof UserPermissions
     ) => {
-      if (!authToken || !isAdminUtama || target.accountType !== 'pengelola_data') return;
+      if (!authToken || !isAdminUtama || target.accountType === 'admin_utama') return;
       const nextPerms: UserPermissions = {
         ...target.permissions,
         [permKey]: !target.permissions[permKey],
@@ -1138,13 +1183,15 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                         : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
                     }`}
                   >
-                    {isAdminUtama ? 'Admin Utama · Akses Penuh' : 'Pengelola Data · Akses Terbatas'}
+                    {isAdminUtama
+                      ? 'Admin Utama · Akses Penuh'
+                      : `${ACCOUNT_TYPE_LABELS[authUser.accountType]} · Akses Menu Terpilih`}
                   </span>
                 </div>
                 <p className="text-xs text-[#B894A1] mt-1">
                   {isAdminUtama
-                    ? 'Anda memegang kendali penuh atas data, pengaturan sistem, serta pembuatan dan pembatasan akses akun Pengelola Data.'
-                    : 'Akun Anda dikelola oleh Admin Utama dengan pembatasan hak aksi sesuai izin di samping.'}
+                    ? 'Anda memegang kendali penuh atas seluruh data, pengaturan sistem, serta pengelolaan akun dan hak akses menu.'
+                    : 'Menu dan fitur pada akun Anda disesuaikan dengan hak akses yang ditetapkan oleh Admin Utama.'}
                 </p>
               </div>
             </div>
@@ -1254,11 +1301,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 </div>
                 <div>
                   <h2 className="font-semibold text-white">
-                    Manajemen Akses &amp; Akun Pengelola Data
+                    Manajemen Akses &amp; Akun Pengguna
                   </h2>
                   <p className="text-xs text-[#B894A1] mt-0.5">
-                    Buat akun Pengelola Data dan atur batasan hak akses (Tambah, Edit, dan Hapus
-                    data). Pendaftaran mandiri di halaman login telah dinonaktifkan.
+                    Atur akun Admin Utama, Pengelola Data Administrasi, dan Pengelola Data Keuangan
+                    beserta pilihan menu yang ditampilkan dan izin operasi data.
                   </p>
                 </div>
               </div>
@@ -1282,7 +1329,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold whitespace-nowrap"
                 >
                   <UserPlus className="w-4 h-4" />
-                  <span>Buat Akun Pengelola Data</span>
+                  <span>Buat Akun Pengguna</span>
                 </button>
               </div>
             </div>
@@ -1301,7 +1348,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             ) : managedUsers.length === 0 ? (
               <div className="rounded-xl border border-[#3D1A26] bg-[#16070C] p-6 text-center space-y-2">
                 <p className="text-xs text-[#B894A1]">
-                  Belum ada akun Pengelola Data terdaftar di database.
+                  Belum ada akun pengguna terdaftar di database.
                 </p>
               </div>
             ) : (
@@ -1312,6 +1359,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                     u.username.toLowerCase() === authUser?.username.toLowerCase();
                   const isTargetAdmin = u.accountType === 'admin_utama';
                   const isConfirmingDelete = confirmDeleteUserId === u.id;
+                  const userMenus = resolveAllowedMenus(u.accountType, u.allowedMenus);
 
                   return (
                     <div
@@ -1328,10 +1376,12 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                               className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${
                                 isTargetAdmin
                                   ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                                  : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                                  : u.accountType === 'pengelola_keuangan'
+                                    ? 'bg-sky-500/15 border-sky-500/35 text-sky-300'
+                                    : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
                               }`}
                             >
-                              {isTargetAdmin ? 'Admin Utama' : u.role || 'Pengelola Data'}
+                              {u.role || ACCOUNT_TYPE_LABELS[u.accountType]}
                             </span>
                             {isSelf && (
                               <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#361320] text-rose-200">
@@ -1385,8 +1435,30 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                         </div>
                       </div>
 
+                      {/* Baris Menu yang Ditampilkan */}
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="text-[#9C7683] mr-1">Menu Aktif:</span>
+                        {isTargetAdmin ? (
+                          <span className="text-emerald-300 font-medium">
+                            Seluruh Menu (Beranda, Administrasi, Organisasi, Pengembangan &amp;
+                            Prestasi, Inventaris, Agenda, Keuangan &amp; Pengaturan)
+                          </span>
+                        ) : (
+                          MANAGED_MENU_OPTIONS.filter((opt) => userMenus.includes(opt.id)).map(
+                            (opt) => (
+                              <span
+                                key={opt.id}
+                                className="px-2 py-0.5 rounded bg-[#2A1019] border border-[#4E2231] text-[#FAF2F5] text-[10px] font-medium"
+                              >
+                                {opt.label.replace(/^Menu\s+/i, '')}
+                              </span>
+                            )
+                          )
+                        )}
+                      </div>
+
                       {/* Baris Kontrol Cepat Hak Akses */}
-                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px]">
                         <span className="text-[#9C7683] mr-1">Hak Akses:</span>
                         {isTargetAdmin ? (
                           <span className="text-emerald-400 font-medium">
@@ -1442,10 +1514,10 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               </div>
             )}
 
-            {/* Modal Buat Akun Pengelola Data */}
+            {/* Modal Buat Akun Pengguna Baru */}
             <Modal
               isOpen={createUserModalOpen}
-              title="Buat Akun Pengelola Data Baru"
+              title="Buat Akun Pengguna Baru"
               onClose={() => setCreateUserModalOpen(false)}
               maxWidthClass="max-w-lg"
             >
@@ -1460,7 +1532,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                       type="text"
                       value={newUserUsername}
                       onChange={(e) => setNewUserUsername(e.target.value)}
-                      placeholder="Contoh: operator_data"
+                      placeholder="Contoh: pengelola_admin"
                       className={inputClass}
                     />
                   </div>
@@ -1473,7 +1545,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                       type="email"
                       value={newUserEmail}
                       onChange={(e) => setNewUserEmail(e.target.value)}
-                      placeholder="operator@gugusdepan.id"
+                      placeholder="pengguna@gugusdepan.id"
                       className={inputClass}
                     />
                   </div>
@@ -1489,11 +1561,15 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                       onChange={(e) => {
                         const val = e.target.value as AccountType;
                         setNewUserType(val);
-                        setNewUserRole(val === 'admin_utama' ? 'Admin Utama' : 'Pengelola Data');
+                        setNewUserRole(ACCOUNT_TYPE_LABELS[val]);
+                        setNewUserMenus(getDefaultMenusForRole(val));
                       }}
                       className={inputClass}
                     >
-                      <option value="pengelola_data">Pengelola Data (Akses Terbatas)</option>
+                      <option value="pengelola_administrasi">
+                        Pengelola Data Administrasi
+                      </option>
+                      <option value="pengelola_keuangan">Pengelola Data Keuangan</option>
                       <option value="admin_utama">Admin Utama (Akses Penuh)</option>
                     </select>
                   </div>
@@ -1505,7 +1581,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                       type="text"
                       value={newUserRole}
                       onChange={(e) => setNewUserRole(e.target.value)}
-                      placeholder="Pengelola Data"
+                      placeholder="Pengelola Data Administrasi"
                       className={inputClass}
                     />
                   </div>
@@ -1540,79 +1616,113 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                   </div>
                 </div>
 
-                {newUserType === 'pengelola_data' ? (
-                  <div className="rounded-xl border border-[#3D1A26] bg-[#14050A] p-4 space-y-3">
-                    <div>
-                      <div className="text-xs font-semibold text-white">
-                        Batasan Hak Akses Pengelola Data
+                {newUserType !== 'admin_utama' ? (
+                  <div className="space-y-3">
+                    <div className="rounded-xl border border-[#3D1A26] bg-[#14050A] p-4 space-y-2.5">
+                      <div>
+                        <div className="text-xs font-semibold text-white">
+                          Pilihan Menu yang Ditampilkan untuk Pengguna
+                        </div>
+                        <p className="text-[11px] text-[#B894A1] mt-0.5">
+                          Menu yang dicentang akan tampil beserta seluruh submenunya. Menu yang
+                          tidak dicentang otomatis disembunyikan.
+                        </p>
                       </div>
-                      <p className="text-[11px] text-[#B894A1] mt-0.5">
-                        Secara bawaan, fitur Edit Data dan Hapus Data dibatasi agar data induk
-                        tetap aman.
-                      </p>
+
+                      <div className="space-y-2 pt-1">
+                        {MANAGED_MENU_OPTIONS.map((opt) => {
+                          const checked = newUserMenus.includes(opt.id);
+                          return (
+                            <label
+                              key={opt.id}
+                              className="flex items-center justify-between gap-3 cursor-pointer rounded-lg border border-[#2D101B] bg-[#1A070D] px-3 py-2 hover:border-[#4E2231] transition-colors"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-medium text-[#FAF2F5]">
+                                  {opt.label}
+                                </div>
+                                <div className="text-[11px] text-[#9C7683] truncate">
+                                  {opt.submenusSummary}
+                                </div>
+                              </div>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setNewUserMenus((prev) => toggleMenuInList(prev, opt.id))
+                                }
+                                className="w-4 h-4 accent-[#800020] shrink-0"
+                              />
+                            </label>
+                          );
+                        })}
+                      </div>
                     </div>
 
-                    <label className="flex items-center justify-between gap-3 cursor-pointer">
-                      <div>
-                        <div className="text-xs font-medium text-[#FAF2F5]">
-                          Izinkan Tambah Data Baru
+                    <div className="rounded-xl border border-[#3D1A26] bg-[#14050A] p-4 space-y-2.5">
+                      <div className="text-xs font-semibold text-white">Izin Operasi Data</div>
+                      <label className="flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-medium text-[#FAF2F5]">
+                            Izinkan Tambah Data Baru
+                          </div>
+                          <div className="text-[11px] text-[#9C7683]">
+                            Dapat menambahkan entri pada menu yang diizinkan
+                          </div>
                         </div>
-                        <div className="text-[11px] text-[#9C7683]">
-                          Dapat menginput anggota, pengurus, inventaris, dan agenda baru
-                        </div>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={newUserPerms.canCreate}
-                        onChange={(e) =>
-                          setNewUserPerms((p) => ({ ...p, canCreate: e.target.checked }))
-                        }
-                        className="w-4 h-4 accent-[#800020]"
-                      />
-                    </label>
+                        <input
+                          type="checkbox"
+                          checked={newUserPerms.canCreate}
+                          onChange={(e) =>
+                            setNewUserPerms((p) => ({ ...p, canCreate: e.target.checked }))
+                          }
+                          className="w-4 h-4 accent-[#800020]"
+                        />
+                      </label>
 
-                    <label className="flex items-center justify-between gap-3 cursor-pointer">
-                      <div>
-                        <div className="text-xs font-medium text-[#FAF2F5]">
-                          Izinkan Edit Data
+                      <label className="flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-medium text-[#FAF2F5]">
+                            Izinkan Edit Data
+                          </div>
+                          <div className="text-[11px] text-[#9C7683]">
+                            Dapat mengubah data pada menu yang diizinkan
+                          </div>
                         </div>
-                        <div className="text-[11px] text-[#9C7683]">
-                          Jika nonaktif, tombol Edit dan ubah foto KTA disembunyikan
-                        </div>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={newUserPerms.canEdit}
-                        onChange={(e) =>
-                          setNewUserPerms((p) => ({ ...p, canEdit: e.target.checked }))
-                        }
-                        className="w-4 h-4 accent-[#800020]"
-                      />
-                    </label>
+                        <input
+                          type="checkbox"
+                          checked={newUserPerms.canEdit}
+                          onChange={(e) =>
+                            setNewUserPerms((p) => ({ ...p, canEdit: e.target.checked }))
+                          }
+                          className="w-4 h-4 accent-[#800020]"
+                        />
+                      </label>
 
-                    <label className="flex items-center justify-between gap-3 cursor-pointer">
-                      <div>
-                        <div className="text-xs font-medium text-[#FAF2F5]">
-                          Izinkan Hapus Data
+                      <label className="flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-medium text-[#FAF2F5]">
+                            Izinkan Hapus Data
+                          </div>
+                          <div className="text-[11px] text-[#9C7683]">
+                            Jika nonaktif, tombol Hapus pada semua tabel data dinonaktifkan
+                          </div>
                         </div>
-                        <div className="text-[11px] text-[#9C7683]">
-                          Jika nonaktif, tombol Hapus pada semua tabel data dinonaktifkan
-                        </div>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={newUserPerms.canDelete}
-                        onChange={(e) =>
-                          setNewUserPerms((p) => ({ ...p, canDelete: e.target.checked }))
-                        }
-                        className="w-4 h-4 accent-[#800020]"
-                      />
-                    </label>
+                        <input
+                          type="checkbox"
+                          checked={newUserPerms.canDelete}
+                          onChange={(e) =>
+                            setNewUserPerms((p) => ({ ...p, canDelete: e.target.checked }))
+                          }
+                          className="w-4 h-4 accent-[#800020]"
+                        />
+                      </label>
+                    </div>
                   </div>
                 ) : (
                   <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-3 text-xs text-emerald-200">
-                    Akun <strong>Admin Utama</strong> memiliki akses penuh termasuk mengubah
-                    pengaturan sistem dan mengelola akun pengguna lainnya.
+                    Akun <strong>Admin Utama</strong> memiliki akses penuh atas seluruh menu, data,
+                    pengaturan sistem, dan pengelolaan akun pengguna lainnya.
                   </div>
                 )}
 
@@ -1681,52 +1791,103 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                         editingManagedUser.username.toLowerCase() ===
                           authUser?.username.toLowerCase()
                       }
-                      onChange={(e) => setEditUserType(e.target.value as AccountType)}
+                      onChange={(e) => {
+                        const val = e.target.value as AccountType;
+                        setEditUserType(val);
+                        setEditUserRole(ACCOUNT_TYPE_LABELS[val]);
+                        setEditUserMenus(getDefaultMenusForRole(val));
+                      }}
                       className={inputClass}
                     >
-                      <option value="pengelola_data">Pengelola Data (Akses Terbatas)</option>
+                      <option value="pengelola_administrasi">
+                        Pengelola Data Administrasi
+                      </option>
+                      <option value="pengelola_keuangan">Pengelola Data Keuangan</option>
                       <option value="admin_utama">Admin Utama (Akses Penuh)</option>
+                      {editUserType === 'pengelola_data' && (
+                        <option value="pengelola_data">Pengelola Data (Kustom)</option>
+                      )}
                     </select>
                   </div>
 
-                  {editUserType === 'pengelola_data' && (
-                    <div className="rounded-xl border border-[#3D1A26] bg-[#14050A] p-4 space-y-3">
-                      <div className="text-xs font-semibold text-white">
-                        Izin Operasi Data
+                  {editUserType !== 'admin_utama' && (
+                    <div className="space-y-3">
+                      <div className="rounded-xl border border-[#3D1A26] bg-[#14050A] p-4 space-y-2.5">
+                        <div>
+                          <div className="text-xs font-semibold text-white">
+                            Menu yang Ditampilkan untuk Pengguna
+                          </div>
+                          <p className="text-[11px] text-[#B894A1] mt-0.5">
+                            Menu yang tidak dipilih otomatis disembunyikan bagi akun ini.
+                          </p>
+                        </div>
+
+                        <div className="space-y-2 pt-1">
+                          {MANAGED_MENU_OPTIONS.map((opt) => {
+                            const checked = editUserMenus.includes(opt.id);
+                            return (
+                              <label
+                                key={opt.id}
+                                className="flex items-center justify-between gap-3 cursor-pointer rounded-lg border border-[#2D101B] bg-[#1A070D] px-3 py-2 hover:border-[#4E2231] transition-colors"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-xs font-medium text-[#FAF2F5]">
+                                    {opt.label}
+                                  </div>
+                                  <div className="text-[11px] text-[#9C7683] truncate">
+                                    {opt.submenusSummary}
+                                  </div>
+                                </div>
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    setEditUserMenus((prev) => toggleMenuInList(prev, opt.id))
+                                  }
+                                  className="w-4 h-4 accent-[#800020] shrink-0"
+                                />
+                              </label>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <label className="flex items-center justify-between gap-3 cursor-pointer">
-                        <span className="text-xs text-[#FAF2F5]">Izinkan Tambah Data Baru</span>
-                        <input
-                          type="checkbox"
-                          checked={editUserPerms.canCreate}
-                          onChange={(e) =>
-                            setEditUserPerms((p) => ({ ...p, canCreate: e.target.checked }))
-                          }
-                          className="w-4 h-4 accent-[#800020]"
-                        />
-                      </label>
-                      <label className="flex items-center justify-between gap-3 cursor-pointer">
-                        <span className="text-xs text-[#FAF2F5]">Izinkan Edit Data</span>
-                        <input
-                          type="checkbox"
-                          checked={editUserPerms.canEdit}
-                          onChange={(e) =>
-                            setEditUserPerms((p) => ({ ...p, canEdit: e.target.checked }))
-                          }
-                          className="w-4 h-4 accent-[#800020]"
-                        />
-                      </label>
-                      <label className="flex items-center justify-between gap-3 cursor-pointer">
-                        <span className="text-xs text-[#FAF2F5]">Izinkan Hapus Data</span>
-                        <input
-                          type="checkbox"
-                          checked={editUserPerms.canDelete}
-                          onChange={(e) =>
-                            setEditUserPerms((p) => ({ ...p, canDelete: e.target.checked }))
-                          }
-                          className="w-4 h-4 accent-[#800020]"
-                        />
-                      </label>
+
+                      <div className="rounded-xl border border-[#3D1A26] bg-[#14050A] p-4 space-y-3">
+                        <div className="text-xs font-semibold text-white">Izin Operasi Data</div>
+                        <label className="flex items-center justify-between gap-3 cursor-pointer">
+                          <span className="text-xs text-[#FAF2F5]">Izinkan Tambah Data Baru</span>
+                          <input
+                            type="checkbox"
+                            checked={editUserPerms.canCreate}
+                            onChange={(e) =>
+                              setEditUserPerms((p) => ({ ...p, canCreate: e.target.checked }))
+                            }
+                            className="w-4 h-4 accent-[#800020]"
+                          />
+                        </label>
+                        <label className="flex items-center justify-between gap-3 cursor-pointer">
+                          <span className="text-xs text-[#FAF2F5]">Izinkan Edit Data</span>
+                          <input
+                            type="checkbox"
+                            checked={editUserPerms.canEdit}
+                            onChange={(e) =>
+                              setEditUserPerms((p) => ({ ...p, canEdit: e.target.checked }))
+                            }
+                            className="w-4 h-4 accent-[#800020]"
+                          />
+                        </label>
+                        <label className="flex items-center justify-between gap-3 cursor-pointer">
+                          <span className="text-xs text-[#FAF2F5]">Izinkan Hapus Data</span>
+                          <input
+                            type="checkbox"
+                            checked={editUserPerms.canDelete}
+                            onChange={(e) =>
+                              setEditUserPerms((p) => ({ ...p, canDelete: e.target.checked }))
+                            }
+                            className="w-4 h-4 accent-[#800020]"
+                          />
+                        </label>
+                      </div>
                     </div>
                   )}
 

@@ -1,14 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   CheckCircle2,
   ChevronDown,
   Clock,
   Package,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
   Trash2,
+  UserCheck,
   Wrench,
 } from 'lucide-react';
 import {
@@ -16,8 +19,10 @@ import {
   InventarisUnitItem,
   KategoriInventaris,
   KondisiAset,
+  PeminjamanInventaris,
   PerbaikanInventarisItem,
   SipramukaData,
+  StatusPeminjamanInventaris,
   StatusPerbaikanAset,
   SubmenuId,
   UserPermissions,
@@ -35,6 +40,9 @@ interface InventarisViewProps {
   onDeleteInventaris: (id: number) => void;
   onAddKategori: (payload: Omit<KategoriInventaris, 'id'>) => void;
   onDeleteKategori: (id: number) => void;
+  onAddPeminjaman: (payload: Omit<PeminjamanInventaris, 'id'>) => void;
+  onUpdatePeminjaman: (id: number, updates: Partial<PeminjamanInventaris>) => void;
+  onDeletePeminjaman: (id: number) => void;
 }
 
 const inputClass =
@@ -82,6 +90,9 @@ export const InventarisView: React.FC<InventarisViewProps> = ({
   onDeleteInventaris,
   onAddKategori,
   onDeleteKategori,
+  onAddPeminjaman,
+  onUpdatePeminjaman,
+  onDeletePeminjaman,
 }) => {
   const { canCreate, canEdit, canDelete } = permissions;
   const [search, setSearch] = useState('');
@@ -106,6 +117,54 @@ export const InventarisView: React.FC<InventarisViewProps> = ({
   const [repairTargetUnitNomor, setRepairTargetUnitNomor] = useState<string>('');
   const [repairStatusInput, setRepairStatusInput] =
     useState<StatusPerbaikanAset>('Menunggu Perbaikan');
+
+  // State untuk submenu Peminjaman Barang
+  const [loanStatusFilter, setLoanStatusFilter] = useState<'Semua' | StatusPeminjamanInventaris>(
+    'Semua'
+  );
+  const [loanModalOpen, setLoanModalOpen] = useState(false);
+  const [editingLoan, setEditingLoan] = useState<PeminjamanInventaris | null>(null);
+  const [loanTargetItemId, setLoanTargetItemId] = useState<number>(0);
+  const [loanJumlahInput, setLoanJumlahInput] = useState<number>(1);
+  const [loanBorrowerName, setLoanBorrowerName] = useState('');
+  const [loanBorrowerNta, setLoanBorrowerNta] = useState('');
+  const [loanBorrowerOrg, setLoanBorrowerOrg] = useState('');
+  const [loanBorrowerPhone, setLoanBorrowerPhone] = useState('');
+  const [loanStatusInput, setLoanStatusInput] = useState<StatusPeminjamanInventaris>('Dipinjam');
+  const [returningLoan, setReturningLoan] = useState<PeminjamanInventaris | null>(null);
+
+  const borrowedUnitsByItem = useMemo(() => {
+    const map = new Map<number, number>();
+    (data.peminjamanInventaris ?? []).forEach((loan) => {
+      if (loan.status !== 'Dikembalikan') {
+        map.set(
+          loan.inventarisId,
+          (map.get(loan.inventarisId) ?? 0) + Math.max(0, Number(loan.jumlahDipinjam) || 0)
+        );
+      }
+    });
+    return map;
+  }, [data.peminjamanInventaris]);
+
+  const borrowerCandidates = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{ nama: string; nta: string; org: string; phone: string }> = [];
+    const push = (nama: string, nta?: string, org?: string, phone?: string) => {
+      const key = nama.trim().toLowerCase();
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      list.push({
+        nama: nama.trim(),
+        nta: (nta ?? '').trim(),
+        org: (org ?? '').trim(),
+        phone: (phone ?? '').trim(),
+      });
+    };
+    data.anggota.forEach((a) => push(a.nama, a.nta, a.ambalan, a.noTelepon));
+    data.pengurus.forEach((p) => push(p.nama, p.nta, p.unit, p.noTelepon));
+    data.pembina.forEach((pb) => push(pb.nama, pb.nta, pb.unit, pb.noTelepon));
+    return list;
+  }, [data.anggota, data.pengurus, data.pembina]);
 
   const toggleAssetExpand = (id: number, defaultExpanded: boolean) => {
     setExpandedAssetIds((prev) => ({
@@ -1398,6 +1457,904 @@ export const InventarisView: React.FC<InventarisViewProps> = ({
     );
   }
 
+  if (activeSubmenu === 'peminjaman-inventaris') {
+    const today = todayISODate();
+    const rawLoans = data.peminjamanInventaris ?? [];
+
+    const enrichedLoans = rawLoans
+      .map((loan) => {
+        const isOverdue =
+          loan.status !== 'Dikembalikan' &&
+          Boolean(loan.tanggalRencanaKembali) &&
+          loan.tanggalRencanaKembali < today;
+        const effectiveStatus: StatusPeminjamanInventaris =
+          loan.status === 'Dikembalikan'
+            ? 'Dikembalikan'
+            : isOverdue
+              ? 'Terlambat'
+              : 'Dipinjam';
+        return {
+          loan,
+          effectiveStatus,
+          isOverdue,
+        };
+      })
+      .sort((a, b) => {
+        const order = { Terlambat: 0, Dipinjam: 1, Dikembalikan: 2 };
+        if (order[a.effectiveStatus] !== order[b.effectiveStatus]) {
+          return order[a.effectiveStatus] - order[b.effectiveStatus];
+        }
+        return b.loan.tanggalPinjam.localeCompare(a.loan.tanggalPinjam);
+      });
+
+    const activeLoansCount = enrichedLoans.filter(
+      (x) => x.effectiveStatus === 'Dipinjam' || x.effectiveStatus === 'Terlambat'
+    ).length;
+    const activeBorrowedUnits = enrichedLoans
+      .filter((x) => x.effectiveStatus !== 'Dikembalikan')
+      .reduce((sum, x) => sum + Math.max(0, Number(x.loan.jumlahDipinjam) || 0), 0);
+    const overdueLoans = enrichedLoans.filter((x) => x.effectiveStatus === 'Terlambat');
+    const returnedCount = enrichedLoans.filter(
+      (x) => x.effectiveStatus === 'Dikembalikan'
+    ).length;
+
+    const q = search.trim().toLowerCase();
+    const filteredLoans = enrichedLoans.filter(({ loan, effectiveStatus }) => {
+      const matchStatus = loanStatusFilter === 'Semua' || effectiveStatus === loanStatusFilter;
+      const matchQuery =
+        !q ||
+        loan.kodePeminjaman.toLowerCase().includes(q) ||
+        loan.namaBarang.toLowerCase().includes(q) ||
+        loan.kodeBarang.toLowerCase().includes(q) ||
+        loan.namaPeminjam.toLowerCase().includes(q) ||
+        (loan.ntaPeminjam ?? '').toLowerCase().includes(q) ||
+        (loan.organisasiPeminjam ?? '').toLowerCase().includes(q) ||
+        loan.keperluan.toLowerCase().includes(q) ||
+        (loan.petugasSerah ?? '').toLowerCase().includes(q);
+      return matchStatus && matchQuery;
+    });
+
+    const generateNextLoanCode = () => {
+      const year = today.slice(0, 4) || String(new Date().getFullYear());
+      const nextNum = rawLoans.length + 1;
+      return `PJM-${year}-${String(nextNum).padStart(2, '0')}`;
+    };
+
+    const openCreateLoanModal = () => {
+      const firstAvailable = data.inventaris.find(
+        (item) => item.jumlah - (borrowedUnitsByItem.get(item.id) ?? 0) > 0
+      );
+      setEditingLoan(null);
+      setLoanTargetItemId(firstAvailable?.id ?? data.inventaris[0]?.id ?? 0);
+      setLoanJumlahInput(1);
+      setLoanBorrowerName('');
+      setLoanBorrowerNta('');
+      setLoanBorrowerOrg('');
+      setLoanBorrowerPhone('');
+      setLoanStatusInput('Dipinjam');
+      setLoanModalOpen(true);
+    };
+
+    const openEditLoanModal = (loan: PeminjamanInventaris) => {
+      setEditingLoan(loan);
+      setLoanTargetItemId(loan.inventarisId);
+      setLoanJumlahInput(Math.max(1, Number(loan.jumlahDipinjam) || 1));
+      setLoanBorrowerName(loan.namaPeminjam);
+      setLoanBorrowerNta(loan.ntaPeminjam ?? '');
+      setLoanBorrowerOrg(loan.organisasiPeminjam ?? '');
+      setLoanBorrowerPhone(loan.noTeleponPeminjam ?? '');
+      setLoanStatusInput(loan.status);
+      setLoanModalOpen(true);
+    };
+
+    const selectedLoanItem = data.inventaris.find((inv) => inv.id === loanTargetItemId);
+    const totalBorrowedForSelected = selectedLoanItem
+      ? borrowedUnitsByItem.get(selectedLoanItem.id) ?? 0
+      : 0;
+    const editingSameActiveLoan =
+      editingLoan &&
+      editingLoan.inventarisId === loanTargetItemId &&
+      editingLoan.status !== 'Dikembalikan'
+        ? Math.max(0, Number(editingLoan.jumlahDipinjam) || 0)
+        : 0;
+    const borrowedByOthers = Math.max(0, totalBorrowedForSelected - editingSameActiveLoan);
+    const maxAvailableForSelected = selectedLoanItem
+      ? Math.max(0, selectedLoanItem.jumlah - borrowedByOthers)
+      : 0;
+    const stockInsufficient =
+      loanStatusInput !== 'Dikembalikan' &&
+      Boolean(selectedLoanItem) &&
+      (maxAvailableForSelected <= 0 || loanJumlahInput > maxAvailableForSelected);
+
+    const handleBorrowerNameChange = (value: string) => {
+      setLoanBorrowerName(value);
+      const matched = borrowerCandidates.find(
+        (c) => c.nama.toLowerCase() === value.trim().toLowerCase()
+      );
+      if (matched) {
+        if (matched.nta) setLoanBorrowerNta(matched.nta);
+        if (matched.org) setLoanBorrowerOrg(matched.org);
+        if (matched.phone) setLoanBorrowerPhone(matched.phone);
+      }
+    };
+
+    const renderLoanStatusBadge = (status: StatusPeminjamanInventaris) => {
+      if (status === 'Dikembalikan') {
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold bg-emerald-950/60 text-emerald-300 border border-emerald-500/30">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>Dikembalikan</span>
+          </span>
+        );
+      }
+      if (status === 'Terlambat') {
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold bg-red-950/70 text-red-300 border border-red-500/40">
+            <AlertTriangle className="w-3.5 h-3.5" />
+            <span>Terlambat</span>
+          </span>
+        );
+      }
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold bg-sky-950/60 text-sky-300 border border-sky-500/30">
+          <Clock className="w-3.5 h-3.5" />
+          <span>Dipinjam</span>
+        </span>
+      );
+    };
+
+    return (
+      <div className="space-y-5">
+        {/* Ringkasan KPI Peminjaman */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-5">
+            <div className="flex items-center justify-between text-xs text-[#B894A1]">
+              <span>Sedang Dipinjam</span>
+              <ArrowLeftRight className="w-4 h-4 text-sky-400" />
+            </div>
+            <div className="mt-1.5 text-2xl font-bold text-sky-400 tabular-nums">
+              {activeLoansCount} transaksi
+            </div>
+            <div className="mt-1 text-xs text-[#9C7683] tabular-nums">
+              {activeBorrowedUnits} unit sedang berada di luar
+            </div>
+          </div>
+
+          <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-5">
+            <div className="flex items-center justify-between text-xs text-[#B894A1]">
+              <span>Terlambat Kembali</span>
+              <AlertTriangle className="w-4 h-4 text-red-400" />
+            </div>
+            <div className="mt-1.5 text-2xl font-bold text-red-400 tabular-nums">
+              {overdueLoans.length} transaksi
+            </div>
+            <div className="mt-1 text-xs text-[#9C7683]">
+              Melewati tanggal rencana kembali
+            </div>
+          </div>
+
+          <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-5">
+            <div className="flex items-center justify-between text-xs text-[#B894A1]">
+              <span>Sudah Dikembalikan</span>
+              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            </div>
+            <div className="mt-1.5 text-2xl font-bold text-emerald-400 tabular-nums">
+              {returnedCount} transaksi
+            </div>
+            <div className="mt-1 text-xs text-[#9C7683]">
+              Tercatat selesai &amp; kembali
+            </div>
+          </div>
+
+          <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-5">
+            <div className="flex items-center justify-between text-xs text-[#B894A1]">
+              <span>Total Catatan Peminjaman</span>
+              <Package className="w-4 h-4 text-rose-300" />
+            </div>
+            <div className="mt-1.5 text-2xl font-bold text-white tabular-nums">
+              {rawLoans.length} catatan
+            </div>
+            <div className="mt-1 text-xs text-[#9C7683]">
+              Riwayat sirkulasi perlengkapan
+            </div>
+          </div>
+        </div>
+
+        {/* Banner Peringatan Keterlambatan */}
+        {overdueLoans.length > 0 && (
+          <div className="bg-[#1F0B12] rounded-xl border border-red-500/35 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#3D1A26] flex flex-wrap items-center justify-between gap-2 bg-[#230D14]">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+                <h3 className="text-sm font-semibold text-white">
+                  Peminjaman Melewati Batas Pengembalian ({overdueLoans.length})
+                </h3>
+              </div>
+              <span className="text-xs text-[#B894A1]">
+                Segera konfirmasi pengembalian barang atau hubungi peminjam
+              </span>
+            </div>
+
+            <div className="divide-y divide-[#331520] max-h-56 overflow-y-auto">
+              {overdueLoans.map(({ loan }) => (
+                <div
+                  key={loan.id}
+                  className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#2A1019] transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-mono font-semibold text-red-400">
+                        {loan.kodePeminjaman}
+                      </span>
+                      <span className="text-[#B894A1]">·</span>
+                      <span className="text-white font-medium">
+                        {loan.namaBarang} ({loan.jumlahDipinjam} unit)
+                      </span>
+                    </div>
+                    <div className="text-xs text-[#DFC7CF] mt-0.5 truncate">
+                      Peminjam: {loan.namaPeminjam}
+                      {loan.organisasiPeminjam ? ` · ${loan.organisasiPeminjam}` : ''}
+                      {loan.noTeleponPeminjam ? ` · ${loan.noTeleponPeminjam}` : ''}
+                    </div>
+                    <div className="text-xs text-red-300/90 tabular-nums mt-0.5">
+                      Rencana kembali: {loan.tanggalRencanaKembali}
+                    </div>
+                  </div>
+
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => setReturningLoan(loan)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Tandai Dikembalikan</span>
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Filter Bar & Tombol Catat Peminjaman */}
+        <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 flex-1">
+            <div className="relative flex-1 min-w-[220px] max-w-sm">
+              <Search className="w-4 h-4 text-[#B894A1] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari kode, nama barang, peminjam, NTA, atau keperluan..."
+                className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] text-[#FAF2F5] placeholder:text-[#9C7683] text-sm focus:outline-none focus:border-[#C81E4B]"
+              />
+            </div>
+
+            <div className="inline-flex flex-wrap items-center rounded-lg border border-[#3D1A26] bg-[#16070C] p-1">
+              {(['Semua', 'Dipinjam', 'Terlambat', 'Dikembalikan'] as const).map((st) => {
+                const active = loanStatusFilter === st;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setLoanStatusFilter(st)}
+                    className={`px-3 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                      active ? 'bg-[#361320] text-white' : 'text-[#B894A1] hover:text-white'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {canCreate && data.inventaris.length > 0 && (
+            <button
+              type="button"
+              onClick={openCreateLoanModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Catat Peminjaman</span>
+            </button>
+          )}
+        </div>
+
+        {/* Tabel Catatan Peminjaman Barang */}
+        <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] overflow-hidden">
+          {filteredLoans.length === 0 ? (
+            <div className="p-10 text-center space-y-3">
+              <ArrowLeftRight className="w-9 h-9 text-[#9C7683] mx-auto" />
+              <p className="text-sm text-[#B894A1]">
+                Belum ada catatan peminjaman barang yang sesuai pencarian atau filter.
+              </p>
+              {canCreate && data.inventaris.length > 0 && (
+                <button
+                  type="button"
+                  onClick={openCreateLoanModal}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Catat Peminjaman Pertama</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-[#230D14] text-xs font-semibold uppercase text-[#B894A1]">
+                  <tr>
+                    <th className="px-4 py-3">Kode &amp; Barang</th>
+                    <th className="px-4 py-3">Peminjam</th>
+                    <th className="px-4 py-3">Keperluan &amp; Petugas</th>
+                    <th className="px-4 py-3">Jadwal &amp; Pengembalian</th>
+                    <th className="px-4 py-3">Status</th>
+                    {(canEdit || canDelete) && <th className="px-4 py-3 text-right">Aksi</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#331520]">
+                  {filteredLoans.map(({ loan, effectiveStatus }) => (
+                    <tr key={loan.id} className="hover:bg-[#2A1019] transition-colors align-top">
+                      <td className="px-4 py-3">
+                        <div className="font-mono text-xs text-rose-300 font-semibold">
+                          {loan.kodePeminjaman}
+                        </div>
+                        <div className="font-semibold text-white mt-0.5">{loan.namaBarang}</div>
+                        <div className="text-xs text-[#B894A1] mt-0.5 tabular-nums">
+                          {loan.kodeBarang} · <span className="text-white font-medium">{loan.jumlahDipinjam} unit</span>
+                        </div>
+                      </td>
+
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-white flex items-center gap-1.5">
+                          <UserCheck className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                          <span>{loan.namaPeminjam}</span>
+                        </div>
+                        {loan.ntaPeminjam && (
+                          <div className="font-mono text-xs text-[#B894A1] mt-0.5">
+                            NTA: {loan.ntaPeminjam}
+                          </div>
+                        )}
+                        {loan.organisasiPeminjam && (
+                          <div className="text-xs text-[#DFC7CF] mt-0.5">
+                            {loan.organisasiPeminjam}
+                          </div>
+                        )}
+                        {loan.noTeleponPeminjam && (
+                          <div className="text-xs text-[#9C7683] tabular-nums mt-0.5">
+                            {loan.noTeleponPeminjam}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3 max-w-xs">
+                        <div className="text-[#FAF2F5]">{loan.keperluan}</div>
+                        {loan.petugasSerah && (
+                          <div className="text-xs text-[#B894A1] mt-1">
+                            Petugas: {loan.petugasSerah}
+                          </div>
+                        )}
+                        {loan.catatan && (
+                          <div className="text-xs text-[#9C7683] mt-1 italic">
+                            Catatan: {loan.catatan}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3 text-xs tabular-nums space-y-1">
+                        <div className="text-[#DFC7CF]">
+                          Pinjam: <span className="text-white font-medium">{loan.tanggalPinjam}</span>
+                        </div>
+                        <div
+                          className={
+                            effectiveStatus === 'Terlambat'
+                              ? 'text-red-300 font-semibold'
+                              : 'text-[#B894A1]'
+                          }
+                        >
+                          Rencana Kembali: {loan.tanggalRencanaKembali}
+                        </div>
+                        {loan.tanggalKembali && (
+                          <div className="text-emerald-300 pt-0.5">
+                            Dikembalikan: {loan.tanggalKembali}
+                            {loan.kondisiKembali ? ` · Kondisi ${loan.kondisiKembali}` : ''}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        {renderLoanStatusBadge(effectiveStatus)}
+                      </td>
+
+                      {(canEdit || canDelete) && (
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            {canEdit && effectiveStatus !== 'Dikembalikan' && (
+                              <button
+                                type="button"
+                                onClick={() => setReturningLoan(loan)}
+                                title="Konfirmasi Pengembalian"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-950/60 hover:bg-emerald-800/70 text-emerald-300 border border-emerald-500/30 text-xs font-semibold transition-colors"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>Kembalikan</span>
+                              </button>
+                            )}
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => openEditLoanModal(loan)}
+                                title="Edit Catatan Peminjaman"
+                                className="p-1.5 rounded-lg text-[#B894A1] hover:text-white hover:bg-[#361320] transition-colors"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => onDeletePeminjaman(loan.id)}
+                                title="Hapus Catatan Peminjaman"
+                                className="p-1.5 rounded-lg text-[#B894A1] hover:text-red-400 hover:bg-[#361320] transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Modal Tambah / Edit Catatan Peminjaman */}
+        <Modal
+          isOpen={loanModalOpen}
+          onClose={() => setLoanModalOpen(false)}
+          title={editingLoan ? 'Edit Catatan Peminjaman' : 'Catat Peminjaman Barang'}
+          maxWidthClass="max-w-xl"
+        >
+          <form
+            key={editingLoan ? `edit-loan-${editingLoan.id}` : 'create-loan'}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!selectedLoanItem || stockInsufficient) return;
+
+              const fd = new FormData(e.currentTarget);
+              const jumlahDipinjam = Math.max(1, Number(fd.get('jumlahDipinjam')) || 1);
+              const status = loanStatusInput;
+              const tanggalKembali = String(fd.get('tanggalKembali') || '').trim();
+              const kondisiKembaliRaw = String(fd.get('kondisiKembali') || '').trim();
+
+              const payload: Omit<PeminjamanInventaris, 'id'> = {
+                kodePeminjaman:
+                  String(fd.get('kodePeminjaman') || '').trim() || generateNextLoanCode(),
+                inventarisId: selectedLoanItem.id,
+                kodeBarang: selectedLoanItem.kode,
+                namaBarang: selectedLoanItem.nama,
+                jumlahDipinjam,
+                namaPeminjam: loanBorrowerName.trim(),
+                ntaPeminjam: loanBorrowerNta.trim() || undefined,
+                organisasiPeminjam: loanBorrowerOrg.trim() || undefined,
+                noTeleponPeminjam: loanBorrowerPhone.trim() || undefined,
+                keperluan: String(fd.get('keperluan') || '').trim(),
+                tanggalPinjam: String(fd.get('tanggalPinjam') || '').trim() || today,
+                tanggalRencanaKembali:
+                  String(fd.get('tanggalRencanaKembali') || '').trim() || today,
+                tanggalKembali:
+                  status === 'Dikembalikan' ? tanggalKembali || today : undefined,
+                kondisiKembali:
+                  status === 'Dikembalikan' && kondisiKembaliRaw
+                    ? (kondisiKembaliRaw as KondisiAset)
+                    : undefined,
+                petugasSerah: String(fd.get('petugasSerah') || '').trim() || undefined,
+                catatan: String(fd.get('catatan') || '').trim() || undefined,
+                status,
+              };
+
+              if (editingLoan) {
+                onUpdatePeminjaman(editingLoan.id, payload);
+              } else {
+                onAddPeminjaman(payload);
+              }
+              setLoanModalOpen(false);
+            }}
+            className="space-y-3 text-sm"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                  Kode Peminjaman
+                </label>
+                <input
+                  required
+                  name="kodePeminjaman"
+                  defaultValue={editingLoan?.kodePeminjaman ?? generateNextLoanCode()}
+                  className={`${inputClass} font-mono`}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                  Status Peminjaman
+                </label>
+                <select
+                  value={loanStatusInput}
+                  onChange={(e) =>
+                    setLoanStatusInput(e.target.value as StatusPeminjamanInventaris)
+                  }
+                  className={inputClass}
+                >
+                  <option value="Dipinjam">Dipinjam</option>
+                  <option value="Terlambat">Terlambat</option>
+                  <option value="Dikembalikan">Dikembalikan</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                  Barang Inventaris
+                </label>
+                <select
+                  required
+                  value={loanTargetItemId}
+                  onChange={(e) => setLoanTargetItemId(Number(e.target.value))}
+                  className={inputClass}
+                >
+                  {data.inventaris.map((inv) => {
+                    const activeOut = borrowedUnitsByItem.get(inv.id) ?? 0;
+                    const ownExisting =
+                      editingLoan &&
+                      editingLoan.inventarisId === inv.id &&
+                      editingLoan.status !== 'Dikembalikan'
+                        ? Math.max(0, Number(editingLoan.jumlahDipinjam) || 0)
+                        : 0;
+                    const avail = Math.max(0, inv.jumlah - Math.max(0, activeOut - ownExisting));
+                    return (
+                      <option key={inv.id} value={inv.id}>
+                        {inv.kode} - {inv.nama} (Tersedia {avail}/{inv.jumlah} unit)
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                  Jumlah Dipinjam
+                </label>
+                <input
+                  required
+                  type="number"
+                  min={1}
+                  max={
+                    loanStatusInput === 'Dikembalikan'
+                      ? Math.max(1, selectedLoanItem?.jumlah ?? 1)
+                      : Math.max(1, maxAvailableForSelected)
+                  }
+                  name="jumlahDipinjam"
+                  value={loanJumlahInput}
+                  onChange={(e) => setLoanJumlahInput(Math.max(1, Number(e.target.value) || 1))}
+                  className={`${inputClass} tabular-nums`}
+                />
+              </div>
+            </div>
+
+            {selectedLoanItem && (
+              <div
+                className={`rounded-lg px-3 py-2 text-xs border tabular-nums ${
+                  stockInsufficient
+                    ? 'bg-red-950/40 border-red-500/40 text-red-300'
+                    : 'bg-[#16070C] border-[#3D1A26] text-[#DFC7CF]'
+                }`}
+              >
+                {stockInsufficient ? (
+                  <span>
+                    Stok tidak mencukupi: hanya tersedia {maxAvailableForSelected} dari{' '}
+                    {selectedLoanItem.jumlah} unit ({borrowedByOthers} unit sedang dipinjam).
+                  </span>
+                ) : (
+                  <span>
+                    Ketersediaan stok: tersedia {maxAvailableForSelected} dari{' '}
+                    {selectedLoanItem.jumlah} unit di {selectedLoanItem.lokasi}.
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                  Nama Peminjam
+                </label>
+                <input
+                  required
+                  list="loan-borrower-list"
+                  value={loanBorrowerName}
+                  onChange={(e) => handleBorrowerNameChange(e.target.value)}
+                  placeholder="Pilih atau ketik nama peminjam"
+                  className={inputClass}
+                />
+                <datalist id="loan-borrower-list">
+                  {borrowerCandidates.map((c) => (
+                    <option key={c.nama} value={c.nama}>
+                      {c.org ? `${c.nama} (${c.org})` : c.nama}
+                    </option>
+                  ))}
+                </datalist>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                  NTA Peminjam (Opsional)
+                </label>
+                <input
+                  value={loanBorrowerNta}
+                  onChange={(e) => setLoanBorrowerNta(e.target.value)}
+                  placeholder="Contoh: 09.01.045.202401"
+                  className={`${inputClass} font-mono`}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                  Organisasi / Sangga Peminjam
+                </label>
+                <input
+                  value={loanBorrowerOrg}
+                  onChange={(e) => setLoanBorrowerOrg(e.target.value)}
+                  placeholder="Contoh: Ambalan Pangeran Diponegoro"
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                  No. Telepon / WhatsApp
+                </label>
+                <input
+                  value={loanBorrowerPhone}
+                  onChange={(e) => setLoanBorrowerPhone(e.target.value)}
+                  placeholder="Contoh: 081234567890"
+                  className={`${inputClass} tabular-nums`}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                Keperluan Peminjaman
+              </label>
+              <input
+                required
+                name="keperluan"
+                defaultValue={editingLoan?.keperluan ?? ''}
+                placeholder="Contoh: Latihan Persiapan Perkemahan Sabtu Minggu"
+                className={inputClass}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                  Tanggal Pinjam
+                </label>
+                <input
+                  required
+                  type="date"
+                  name="tanggalPinjam"
+                  defaultValue={editingLoan?.tanggalPinjam ?? today}
+                  className={`${inputClass} tabular-nums`}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                  Tanggal Rencana Kembali
+                </label>
+                <input
+                  required
+                  type="date"
+                  name="tanggalRencanaKembali"
+                  defaultValue={editingLoan?.tanggalRencanaKembali ?? today}
+                  className={`${inputClass} tabular-nums`}
+                />
+              </div>
+            </div>
+
+            {loanStatusInput === 'Dikembalikan' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg border border-emerald-500/30 bg-emerald-950/20">
+                <div>
+                  <label className="block text-xs font-medium text-emerald-200 mb-1">
+                    Tanggal Kembali Aktual
+                  </label>
+                  <input
+                    type="date"
+                    name="tanggalKembali"
+                    defaultValue={editingLoan?.tanggalKembali ?? today}
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-emerald-200 mb-1">
+                    Kondisi Saat Dikembalikan
+                  </label>
+                  <select
+                    name="kondisiKembali"
+                    defaultValue={editingLoan?.kondisiKembali ?? 'Baik'}
+                    className={inputClass}
+                  >
+                    <option value="Baik">Baik</option>
+                    <option value="Perlu Perbaikan">Perlu Perbaikan</option>
+                    <option value="Rusak">Rusak</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                  Petugas Penyerah
+                </label>
+                <input
+                  name="petugasSerah"
+                  list="loan-petugas-list"
+                  defaultValue={editingLoan?.petugasSerah ?? ''}
+                  placeholder="Nama pengurus bidang perlengkapan"
+                  className={inputClass}
+                />
+                <datalist id="loan-petugas-list">
+                  {data.pengurus.map((p) => (
+                    <option key={`p-${p.id}`} value={p.nama} />
+                  ))}
+                  {data.pembina.map((pb) => (
+                    <option key={`pb-${pb.id}`} value={pb.nama} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                  Catatan Tambahan (Opsional)
+                </label>
+                <input
+                  name="catatan"
+                  defaultValue={editingLoan?.catatan ?? ''}
+                  placeholder="Kelengkapan pasak, tali, atau keterangan"
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setLoanModalOpen(false)}
+                className="px-4 py-2 rounded-lg border border-[#4E2231] text-[#DFC7CF] hover:bg-[#2C101A] font-medium"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={stockInsufficient}
+                className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold"
+              >
+                Simpan Peminjaman
+              </button>
+            </div>
+          </form>
+        </Modal>
+
+        {/* Modal Konfirmasi Pengembalian Barang */}
+        <Modal
+          isOpen={Boolean(returningLoan)}
+          onClose={() => setReturningLoan(null)}
+          title="Konfirmasi Pengembalian Barang"
+        >
+          {returningLoan && (
+            <form
+              key={`return-loan-${returningLoan.id}`}
+              onSubmit={(e) => {
+                e.preventDefault();
+                const fd = new FormData(e.currentTarget);
+                const tanggalKembali = String(fd.get('tanggalKembali') || '').trim() || today;
+                const kondisiKembali = String(fd.get('kondisiKembali') || 'Baik') as KondisiAset;
+                const catatan = String(fd.get('catatan') || '').trim();
+                onUpdatePeminjaman(returningLoan.id, {
+                  status: 'Dikembalikan',
+                  tanggalKembali,
+                  kondisiKembali,
+                  catatan: catatan || returningLoan.catatan,
+                });
+                setReturningLoan(null);
+              }}
+              className="space-y-3 text-sm"
+            >
+              <div className="rounded-lg border border-[#3D1A26] bg-[#16070C] p-3 space-y-1">
+                <div className="text-xs font-mono text-rose-300">
+                  {returningLoan.kodePeminjaman}
+                </div>
+                <div className="font-semibold text-white">
+                  {returningLoan.namaBarang} ({returningLoan.jumlahDipinjam} unit)
+                </div>
+                <div className="text-xs text-[#B894A1]">
+                  Peminjam: {returningLoan.namaPeminjam}
+                  {returningLoan.organisasiPeminjam
+                    ? ` · ${returningLoan.organisasiPeminjam}`
+                    : ''}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                    Tanggal Dikembalikan
+                  </label>
+                  <input
+                    required
+                    type="date"
+                    name="tanggalKembali"
+                    defaultValue={today}
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                    Kondisi Barang Saat Kembali
+                  </label>
+                  <select name="kondisiKembali" defaultValue="Baik" className={inputClass}>
+                    <option value="Baik">Baik</option>
+                    <option value="Perlu Perbaikan">Perlu Perbaikan</option>
+                    <option value="Rusak">Rusak</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#E5CDD5] mb-1">
+                  Catatan Pengembalian (Opsional)
+                </label>
+                <input
+                  name="catatan"
+                  defaultValue={returningLoan.catatan ?? ''}
+                  placeholder="Contoh: Semua unit dan kelengkapan utuh"
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReturningLoan(null)}
+                  className="px-4 py-2 rounded-lg border border-[#4E2231] text-[#DFC7CF] hover:bg-[#2C101A] font-medium"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-semibold"
+                >
+                  Konfirmasi Dikembalikan
+                </button>
+              </div>
+            </form>
+          )}
+        </Modal>
+      </div>
+    );
+  }
+
   const openCreateInv = () => {
     setEditingInv(null);
     setInvModalOpen(true);
@@ -1514,7 +2471,14 @@ export const InventarisView: React.FC<InventarisViewProps> = ({
                       {resolvePenanggungJawab(item)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono font-semibold text-[#FAF2F5] tabular-nums whitespace-nowrap">
-                      {item.jumlah} Unit
+                      <div>{item.jumlah} Unit</div>
+                      {(borrowedUnitsByItem.get(item.id) ?? 0) > 0 && (
+                        <div className="text-[11px] font-sans font-medium text-amber-400 mt-0.5 tabular-nums">
+                          {borrowedUnitsByItem.get(item.id)} dipinjam ·{' '}
+                          {Math.max(0, item.jumlah - (borrowedUnitsByItem.get(item.id) ?? 0))}{' '}
+                          tersedia
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       {renderKondisiLabel(item.kondisi)}

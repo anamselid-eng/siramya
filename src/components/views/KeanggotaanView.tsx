@@ -7,6 +7,7 @@ import {
   Download,
   Eye,
   IdCard,
+  Loader2,
   MapPin,
   Move,
   Pencil,
@@ -30,6 +31,7 @@ import {
 } from '../../types/sipramuka';
 import { downloadKartuAnggotaPng } from '../../utils/ktaDownload';
 import { buildKtaQrUrl } from '../../utils/ktaQrUtils';
+import { processUploadedPortraitPhoto } from '../../utils/removePhotoBackground';
 import { KartuAnggotaVirtual } from '../KartuAnggotaVirtual';
 import { KtaPhotoEditorPanel } from '../KtaPhotoEditorPanel';
 import { Modal } from '../Modal';
@@ -140,10 +142,13 @@ const AnggotaForm: React.FC<AnggotaFormProps> = ({
   const [rujukanNta, setRujukanNta] = useState(editing?.rujukanNta ?? '');
   const [foto, setFoto] = useState(editing?.foto ?? '');
   const [isDragging, setIsDragging] = useState(false);
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
+  const [photoStatusLabel, setPhotoStatusLabel] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadJobRef = useRef(0);
 
-  const processPhotoFile = (file: File | undefined) => {
+  const processPhotoFile = async (file: File | undefined) => {
     if (!file) return;
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
       onNotify('Format foto harus JPG, JPEG, PNG, WEBP, atau AVIF.', 'error');
@@ -154,20 +159,40 @@ const AnggotaForm: React.FC<AnggotaFormProps> = ({
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setFoto(reader.result);
+    const jobId = ++uploadJobRef.current;
+    setIsProcessingPhoto(true);
+    setPhotoStatusLabel('Menghapus background foto otomatis...');
+
+    try {
+      const result = await processUploadedPortraitPhoto(file, (label) => {
+        if (uploadJobRef.current === jobId) {
+          setPhotoStatusLabel(label);
+        }
+      });
+      if (uploadJobRef.current !== jobId) return;
+      setFoto(result.dataUrl);
+      if (result.backgroundRemoved) {
+        onNotify('Background foto otomatis dihapus — siap tampil rapi di KTA.', 'success');
+      } else if (result.alreadyTransparent) {
+        onNotify('Foto transparan siap digunakan untuk KTA.', 'success');
+      } else if (result.fallbackUsed) {
+        onNotify('Foto diunggah. Penghapusan background otomatis belum dapat dijalankan.', 'info');
       }
-    };
-    reader.onerror = () => {
-      onNotify('Gagal membaca file foto.', 'error');
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      if (uploadJobRef.current === jobId) {
+        onNotify('Gagal memproses file foto.', 'error');
+      }
+    } finally {
+      if (uploadJobRef.current === jobId) {
+        setIsProcessingPhoto(false);
+        setPhotoStatusLabel('');
+      }
+    }
   };
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isProcessingPhoto) return;
     onSubmit({
       nta: nta.trim(),
       nama: nama.trim(),
@@ -534,17 +559,33 @@ const AnggotaForm: React.FC<AnggotaFormProps> = ({
               }}
             />
 
-            {foto ? (
+            {isProcessingPhoto ? (
+              <div className="rounded-xl border border-[#4E2231] bg-[#14050A] p-6 flex flex-col items-center justify-center text-center gap-2.5">
+                <div className="w-11 h-11 rounded-full bg-[#361320] border border-[#7A233E] flex items-center justify-center text-rose-200">
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                </div>
+                <div className="text-xs font-semibold text-white">
+                  {photoStatusLabel || 'Menghapus background foto otomatis...'}
+                </div>
+                <p className="text-[11px] text-[#B894A1] max-w-xs">
+                  Memproses foto tanpa mengubah wajah, seragam, atau proporsi objek agar rapi di KTA.
+                </p>
+              </div>
+            ) : foto ? (
               <div className="rounded-xl border border-[#4E2231] bg-[#14050A] p-4 flex flex-col sm:flex-row items-center gap-4">
-                <img
-                  src={foto}
-                  alt={`Preview foto ${nama || 'anggota'}`}
-                  className="w-24 h-24 rounded-lg object-cover border border-[#4E2231] shrink-0"
-                />
+                <div className="w-24 h-24 rounded-lg border border-[#4E2231] bg-[#1D0B12] bg-[radial-gradient(#4E2231_1px,transparent_1px)] [background-size:10px_10px] overflow-hidden shrink-0 flex items-end justify-center">
+                  <img
+                    src={foto}
+                    alt={`Preview foto ${nama || 'anggota'}`}
+                    className="w-full h-full object-contain object-bottom"
+                  />
+                </div>
                 <div className="flex-1 text-center sm:text-left space-y-2">
-                  <div className="text-xs font-semibold text-white">Foto Anggota Terpasang</div>
+                  <div className="text-xs font-semibold text-white">
+                    Foto Anggota Terpasang (Tanpa Background)
+                  </div>
                   <p className="text-[11px] text-[#B894A1]">
-                    Foto tersimpan untuk profil buku induk dan pencetakan KTA digital.
+                    Background otomatis dihapus tanpa mengubah objek agar KTA terlihat rapi.
                   </p>
                   <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
                     <button
@@ -584,7 +625,7 @@ const AnggotaForm: React.FC<AnggotaFormProps> = ({
                 onDrop={(e) => {
                   e.preventDefault();
                   setIsDragging(false);
-                  processPhotoFile(e.dataTransfer.files?.[0]);
+                  void processPhotoFile(e.dataTransfer.files?.[0]);
                 }}
                 className={`rounded-xl border-2 border-dashed p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-colors ${
                   isDragging
@@ -598,7 +639,7 @@ const AnggotaForm: React.FC<AnggotaFormProps> = ({
                 <div className="text-sm font-medium text-white">Foto Anggota</div>
                 <div className="text-xs text-[#DFC7CF] mt-1">Klik atau seret file ke sini</div>
                 <div className="text-[11px] text-[#9C7683] mt-2">
-                  JPG, JPEG, PNG, WEBP, AVIF · Maks. 3MB
+                  JPG, JPEG, PNG, WEBP, AVIF · Maks. 3MB · Background dihapus otomatis
                 </div>
               </div>
             )}
@@ -616,9 +657,10 @@ const AnggotaForm: React.FC<AnggotaFormProps> = ({
         </button>
         <button
           type="submit"
-          className="px-5 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white font-semibold"
+          disabled={isProcessingPhoto}
+          className="px-5 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold"
         >
-          Simpan Anggota
+          {isProcessingPhoto ? 'Memproses Foto...' : 'Simpan Anggota'}
         </button>
       </div>
     </form>
@@ -844,7 +886,7 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
                           <img
                             src={a.foto}
                             alt={a.nama}
-                            className="w-8 h-8 rounded-lg object-cover border border-[#4E2231] shrink-0"
+                            className="w-8 h-8 rounded-lg object-cover object-top bg-[#2D101B] border border-[#4E2231] shrink-0"
                           />
                         ) : (
                           <div className="w-8 h-8 rounded-lg bg-[#2D101B] border border-[#4E2231] flex items-center justify-center text-[11px] font-bold text-rose-200 shrink-0">
@@ -1026,7 +1068,7 @@ export const KeanggotaanView: React.FC<KeanggotaanViewProps> = ({
                           <img
                             src={viewingAnggota.foto}
                             alt={viewingAnggota.nama}
-                            className="w-14 h-14 rounded-full object-cover border border-[#4E2231] shrink-0"
+                            className="w-14 h-14 rounded-full object-cover object-top bg-[#2D101B] border border-[#4E2231] shrink-0"
                           />
                         ) : (
                           <div className="w-14 h-14 rounded-full bg-[#2D101B] border border-[#4E2231] flex items-center justify-center text-base font-bold text-rose-200 shrink-0">

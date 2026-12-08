@@ -19,7 +19,13 @@ import {
   X,
 } from 'lucide-react';
 import { MENU_STRUCTURE } from '../data/seedData';
-import { AccountType, MenuId, SubmenuId } from '../types/sipramuka';
+import { AccountType, ManagedMenuId, MenuId, SubmenuId } from '../types/sipramuka';
+import {
+  ACCOUNT_TYPE_LABELS,
+  getDefaultRouteForUser,
+  normalizeAccountType,
+  resolveAllowedMenus,
+} from '../utils/accessControl';
 
 interface SidebarProps {
   activeMenu: MenuId;
@@ -30,6 +36,7 @@ interface SidebarProps {
   adminName: string;
   adminRole: string;
   accountType?: AccountType;
+  allowedMenus?: ManagedMenuId[];
   onToggleSection: (menuId: MenuId) => void;
   onNavigate: (menuId: MenuId, submenuId: SubmenuId) => void;
   onOpenSearch: () => void;
@@ -65,7 +72,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpenMobile,
   isCollapsedDesktop,
   adminName,
+  adminRole,
   accountType = 'admin_utama',
+  allowedMenus,
   onToggleSection,
   onNavigate,
   onOpenSearch,
@@ -73,9 +82,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
   onLogout,
 }) => {
+  const resolvedType = normalizeAccountType(accountType);
+  const isAdminUtama = resolvedType === 'admin_utama';
+  const permittedMenus = resolveAllowedMenus(resolvedType, allowedMenus);
+  const defaultRoute = getDefaultRouteForUser(resolvedType, permittedMenus);
+  const visibleSections = MENU_STRUCTURE.filter(
+    (menu) =>
+      menu.id !== 'dashboard' &&
+      (isAdminUtama || (permittedMenus as string[]).includes(menu.id))
+  );
   const isHomeActive = activeMenu === 'dashboard' && activeSubmenu === 'ringkasan';
   const isSettingsActive = activeMenu === 'agenda' && activeSubmenu === 'pengaturan';
-  const accountBadgeLabel = accountType === 'pengelola_data' ? 'Pengelola Data' : 'Admin Utama';
+  const accountBadgeLabel =
+    adminRole?.trim() || ACCOUNT_TYPE_LABELS[resolvedType] || 'Admin Utama';
 
   return (
     <>
@@ -96,7 +115,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="h-14 px-4 border-b border-[#3D1A26] flex items-center justify-between shrink-0">
           <button
             type="button"
-            onClick={() => onNavigate('dashboard', 'ringkasan')}
+            onClick={() => onNavigate(defaultRoute.menuId, defaultRoute.submenuId)}
             className="flex items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-rose-500 rounded-md"
           >
             <img
@@ -140,22 +159,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Navigation Menu */}
         <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-1 text-[13px]" aria-label="Navigasi utama">
-          {/* Primary Home Item */}
-          <button
-            type="button"
-            onClick={() => onNavigate('dashboard', 'ringkasan')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg font-medium transition-colors ${
-              isHomeActive
-                ? 'bg-gradient-to-r from-[#800020]/50 to-[#4C0519]/35 text-rose-100 border border-[#B91C4A]/45'
-                : 'text-[#DFC7CF] hover:bg-[#2C101A] hover:text-white border border-transparent'
-            }`}
-          >
-            <Home className="w-4 h-4 shrink-0" />
-            <span>Beranda</span>
-          </button>
+          {/* Primary Home Item (Admin Utama only) */}
+          {isAdminUtama && (
+            <button
+              type="button"
+              onClick={() => onNavigate('dashboard', 'ringkasan')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg font-medium transition-colors ${
+                isHomeActive
+                  ? 'bg-gradient-to-r from-[#800020]/50 to-[#4C0519]/35 text-rose-100 border border-[#B91C4A]/45'
+                  : 'text-[#DFC7CF] hover:bg-[#2C101A] hover:text-white border border-transparent'
+              }`}
+            >
+              <Home className="w-4 h-4 shrink-0" />
+              <span>Beranda</span>
+            </button>
+          )}
 
-          <div className="pt-2 space-y-1">
-            {MENU_STRUCTURE.filter((menu) => menu.id !== 'dashboard').map((menu) => {
+          <div className={`${isAdminUtama ? 'pt-2' : 'pt-0.5'} space-y-1`}>
+            {visibleSections.map((menu) => {
               const IconComp = ICON_MAP[menu.icon] ?? Award;
               const isExpanded = expandedMenus[menu.id];
               const isMenuActive = activeMenu === menu.id;
@@ -247,19 +268,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => onNavigate('agenda', 'pengaturan')}
-            title="Pengaturan"
-            aria-label="Pengaturan"
-            className={`p-2 rounded-lg border transition-colors shrink-0 ${
-              isSettingsActive
-                ? 'bg-gradient-to-r from-[#800020] to-[#4C0519] border-[#B91C4A]/45 text-white'
-                : 'border-[#3D1A26] bg-[#230C15] hover:bg-[#3A1523] text-[#C8A6B1] hover:text-white'
-            }`}
-          >
-            <Settings className="w-4 h-4" />
-          </button>
+          {isAdminUtama && (
+            <button
+              type="button"
+              onClick={() => onNavigate('agenda', 'pengaturan')}
+              title="Pengaturan"
+              aria-label="Pengaturan"
+              className={`p-2 rounded-lg border transition-colors shrink-0 ${
+                isSettingsActive
+                  ? 'bg-gradient-to-r from-[#800020] to-[#4C0519] border-[#B91C4A]/45 text-white'
+                  : 'border-[#3D1A26] bg-[#230C15] hover:bg-[#3A1523] text-[#C8A6B1] hover:text-white'
+              }`}
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </aside>
     </>

@@ -1,13 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bell, HelpCircle, PanelLeft, RefreshCw } from 'lucide-react';
 import { MENU_STRUCTURE } from '../data/seedData';
-import { MenuId, SipramukaData, SubmenuId } from '../types/sipramuka';
+import { AccountType, ManagedMenuId, MenuId, SipramukaData, SubmenuId } from '../types/sipramuka';
+import { canAccessMenu } from '../utils/accessControl';
 
 interface HeaderProps {
   activeMenu: MenuId;
   activeSubmenu: SubmenuId;
   data: SipramukaData;
   isSyncing: boolean;
+  accountType?: AccountType;
+  allowedMenus?: ManagedMenuId[];
   onToggleSidebar: () => void;
   onSync: () => void;
   onNavigate: (menuId: MenuId, submenuId: SubmenuId) => void;
@@ -19,6 +22,8 @@ export const Header: React.FC<HeaderProps> = ({
   activeSubmenu,
   data,
   isSyncing,
+  accountType = 'admin_utama',
+  allowedMenus,
   onToggleSidebar,
   onSync,
   onNavigate,
@@ -54,10 +59,16 @@ export const Header: React.FC<HeaderProps> = ({
       ? 'Beranda'
       : isSettingsPage
         ? 'Pengaturan'
-        : subObj?.label || 'Beranda';
+        : subObj?.label || menuObj?.label || 'SIPRAMYA';
 
-  const needInspection = data.inventaris.filter((i) => i.kondisi !== 'Baik');
-  const pendingCheckins = data.pesertaAgenda.filter((p) => !p.checkin);
+  const canViewInventaris = canAccessMenu(accountType, allowedMenus, 'inventaris');
+  const canViewAgenda = canAccessMenu(accountType, allowedMenus, 'agenda');
+  const needInspection = canViewInventaris
+    ? data.inventaris.filter((i) => i.kondisi !== 'Baik')
+    : [];
+  const pendingCheckins = canViewAgenda
+    ? data.pesertaAgenda.filter((p) => !p.checkin)
+    : [];
   const totalAlerts = needInspection.length + pendingCheckins.length;
 
   return (
@@ -128,32 +139,41 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               </div>
               <div className="divide-y divide-[#331520] text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNotifOpen(false);
-                    onNavigate('inventaris', 'tinjau-aset');
-                  }}
-                  className="w-full px-4 py-3 text-left hover:bg-[#2E111C] transition-colors"
-                >
-                  <div className="font-medium text-[#F8EEF1]">
-                    {needInspection.length} aset perlu inspeksi/perbaikan
+                {canViewInventaris && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotifOpen(false);
+                      onNavigate('inventaris', 'tinjau-aset');
+                    }}
+                    className="w-full px-4 py-3 text-left hover:bg-[#2E111C] transition-colors"
+                  >
+                    <div className="font-medium text-[#F8EEF1]">
+                      {needInspection.length} aset perlu inspeksi/perbaikan
+                    </div>
+                    <div className="text-[#B894A1] mt-0.5">Buka modul Tinjau Aset →</div>
+                  </button>
+                )}
+                {canViewAgenda && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotifOpen(false);
+                      onNavigate('agenda', 'cek-in-qr');
+                    }}
+                    className="w-full px-4 py-3 text-left hover:bg-[#2E111C] transition-colors"
+                  >
+                    <div className="font-medium text-[#F8EEF1]">
+                      {pendingCheckins.length} peserta kegiatan belum cek-in QR
+                    </div>
+                    <div className="text-[#B894A1] mt-0.5">Buka Loket Cek In QR →</div>
+                  </button>
+                )}
+                {!canViewInventaris && !canViewAgenda && (
+                  <div className="px-4 py-4 text-center text-[#B894A1]">
+                    Tidak ada notifikasi tindak lanjut untuk hak akses Anda.
                   </div>
-                  <div className="text-[#B894A1] mt-0.5">Buka modul Tinjau Aset →</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNotifOpen(false);
-                    onNavigate('agenda', 'cek-in-qr');
-                  }}
-                  className="w-full px-4 py-3 text-left hover:bg-[#2E111C] transition-colors"
-                >
-                  <div className="font-medium text-[#F8EEF1]">
-                    {pendingCheckins.length} peserta kegiatan belum cek-in QR
-                  </div>
-                  <div className="text-[#B894A1] mt-0.5">Buka Loket Cek In QR →</div>
-                </button>
+                )}
               </div>
             </div>
         )}

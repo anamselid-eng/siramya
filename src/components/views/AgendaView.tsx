@@ -224,19 +224,6 @@ function normalizeValidEmail(email?: string): string | null {
   return trimmed.toLowerCase();
 }
 
-
-
-const GAS_BRIDGE_SNIPPET = `function doGet(e) {
-  if (e && e.parameter && e.parameter.action === 'getAllAppData') {
-    const data = getAllAppData();
-    return ContentService
-      .createTextOutput(JSON.stringify(data))
-      .setMimeType(ContentService.MimeType.JSON);
-  }
-  initDatabase();
-  return HtmlService.createHtmlOutputFromFile('Index');
-}`;
-
 interface AgendaFormModalContentProps {
   editingAcara: Agenda | null;
   onCancel: () => void;
@@ -469,7 +456,6 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [acaraModalOpen, setAcaraModalOpen] = useState(false);
   const [editingAcara, setEditingAcara] = useState<Agenda | null>(null);
   const [pesertaModalOpen, setPesertaModalOpen] = useState(false);
-  const [showGasSnippet, setShowGasSnippet] = useState(false);
   const [confirmResetSeed, setConfirmResetSeed] = useState(false);
 
   // Account credentials form state
@@ -1928,8 +1914,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         )}
 
         {isAdminUtama ? (
-          <>
-            <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 space-y-5">
+          <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 space-y-5">
               <div>
                 <h2 className="font-semibold text-white">
                   Identitas Gugus Depan &amp; Modul Agenda
@@ -2047,67 +2032,6 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 </label>
               </div>
             </div>
-
-            <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-semibold text-white">
-                    Sinkronisasi Google Apps Script (Opsional)
-                  </h2>
-                  <p className="text-xs text-[#B894A1] mt-0.5">
-                    Tempel URL Web App Google Apps Script jika ingin menarik data langsung dari
-                    Google Sheets ke Vercel.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowGasSnippet((v) => !v)}
-                  className="text-xs font-medium text-rose-300 hover:underline"
-                >
-                  {showGasSnippet ? 'Sembunyikan Kode GAS' : 'Lihat Kode Endpoint GAS'}
-                </button>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="url"
-                  value={settings.gasWebAppUrl}
-                  onChange={(e) => onUpdatePengaturan({ gasWebAppUrl: e.target.value })}
-                  placeholder="https://script.google.com/macros/s/.../exec"
-                  className="flex-1 px-3 py-2 rounded-lg border border-[#4E2231] bg-[#16070C] text-[#FAF2F5] placeholder:text-[#9C7683] font-mono text-xs focus:outline-none focus:border-[#C81E4B]"
-                />
-                <button
-                  type="button"
-                  onClick={() => onSyncGas(settings.gasWebAppUrl)}
-                  className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#800020] to-[#4C0519] hover:from-[#9B1234] hover:to-[#630922] text-white text-xs font-semibold whitespace-nowrap"
-                >
-                  Tarik Data Sheets
-                </button>
-              </div>
-
-              {showGasSnippet && (
-                <div className="rounded-lg bg-[#12060A] border border-[#3D1A26] text-[#F8EEF1] p-4 space-y-2">
-                  <div className="flex items-center justify-between text-xs text-[#B894A1]">
-                    <span>Tambahkan ke Code.gs agar bisa diakses dari Vercel via fetch:</span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await copyJSONToClipboard(GAS_BRIDGE_SNIPPET);
-                        onNotify('Kode doGet GAS disalin.', 'success');
-                      }}
-                      className="inline-flex items-center gap-1 text-rose-300 hover:underline"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Salin</span>
-                    </button>
-                  </div>
-                  <pre className="text-xs font-mono overflow-x-auto leading-relaxed">
-                    {GAS_BRIDGE_SNIPPET}
-                  </pre>
-                </div>
-              )}
-            </div>
-          </>
         ) : (
           <div className="bg-[#1F0B12] rounded-xl border border-[#3D1A26] p-5 flex items-start gap-3">
             <Lock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
